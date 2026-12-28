@@ -101,14 +101,27 @@ MEAL_RELATIONS = [
 
 
 def _find_unicode_fonts() -> tuple[str | None, str | None]:
-    """Find Greek-capable regular and bold TTF fonts across Windows and Linux."""
-    candidates = [
+    """Find Greek-capable regular and bold TTF fonts across Android, Windows, and Linux."""
+    candidates = []
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        candidates.append((
+            os.path.join(sys._MEIPASS, "assets", "fonts", "DejaVuSans.ttf"),
+            os.path.join(sys._MEIPASS, "assets", "fonts", "DejaVuSans-Bold.ttf"),
+        ))
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates.append((
+        os.path.join(here, "assets", "fonts", "DejaVuSans.ttf"),
+        os.path.join(here, "assets", "fonts", "DejaVuSans-Bold.ttf"),
+    ))
+    candidates.extend([
+        ("/system/fonts/NotoSans-Regular.ttf", "/system/fonts/NotoSans-Bold.ttf"),
+        ("/system/fonts/Roboto-Regular.ttf", "/system/fonts/Roboto-Bold.ttf"),
         ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
         ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         ("/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
         ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
-    ]
+    ])
     for reg, bold in candidates:
         if os.path.exists(reg):
             return reg, (bold if os.path.exists(bold) else reg)
