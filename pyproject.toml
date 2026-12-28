@@ -1,0 +1,36 @@
+[project]
+name = "pharmasaver"
+version = "0.1.0"
+description = "PharmaSaver - Οικογενειακός Διαχειριστής Φαρμάκων & Αγωγής"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "SpyAlekos", email = "spyalekos@gmail.com" }
+]
+dependencies = [
+  "flet>=0.80.1",
+  "fpdf2>=2.8.5",
+  "qrcode>=8.0",
+  "pillow>=11.0.0",
+]
+
+[dependency-groups]
+dev = [
+  "flet-cli>=0.80.1",
+  "flet-desktop>=0.80.1",
+  "pyinstaller>=6.1.0",
+]
+
+[tool.flet]
+org = "gr.spyalekos"
+product = "pharmasaver"
+company = "SpyAlekos"
+copyright = "Copyright (C) 2026 SpyAlekos"
+version = "0.1.0"
+build_number = "1"
+
+[tool.flet.app]
+path = "src"
+
+[tool.flet.windows]
+impeller = false
