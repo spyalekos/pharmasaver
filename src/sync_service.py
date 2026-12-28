@@ -47,7 +47,7 @@ def make_qr_png_bytes(data: str) -> bytes:
     return buf.getvalue()
 
 
-def start_sync_server(on_peer_sync=None) -> tuple[ThreadingHTTPServer, str, bytes]:
+def start_sync_server(on_peer_sync=None, patient_id: int | None = None) -> tuple[ThreadingHTTPServer, str, bytes]:
     """Start a temporary bidirectional LAN HTTP server for 2-way QR sync."""
     token = secrets.token_urlsafe(6)
     expected_path = f"/sync?t={token}"
@@ -59,11 +59,7 @@ def start_sync_server(on_peer_sync=None) -> tuple[ThreadingHTTPServer, str, byte
                 self.end_headers()
                 return
             payload_bytes = json.dumps(
-                {
-                    "app": "PharmaSave",
-                    "inventory_date": datetime.now().strftime("%Y-%m-%d"),
-                    "medications": database.export_data(),
-                },
+                database.export_data_v2(patient_id=patient_id),
                 ensure_ascii=False,
             ).encode("utf-8")
             self.send_response(200)
@@ -81,9 +77,8 @@ def start_sync_server(on_peer_sync=None) -> tuple[ThreadingHTTPServer, str, byte
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length).decode("utf-8")
                 parsed = json.loads(raw)
-                peer_meds = parsed.get("medications", []) if isinstance(parsed, dict) else parsed
                 inv_date = parsed.get("inventory_date") if isinstance(parsed, dict) else None
-                added, updated, kept = database.merge_data(peer_meds, inv_date)
+                added, updated, kept = database.merge_data_v2(parsed, inv_date)
                 resp = json.dumps({"ok": True, "added": added, "updated": updated, "kept": kept}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -114,8 +109,8 @@ def start_sync_server(on_peer_sync=None) -> tuple[ThreadingHTTPServer, str, byte
     return server, url, qr_png
 
 
-def fetch_sync_payload(url_or_json: str) -> tuple[list[dict], str]:
-    """Fetch medications list and inventory_date from a sync URL or raw JSON."""
+def fetch_sync_payload(url_or_json: str) -> tuple[dict | list, str]:
+    """Fetch v1 or v2 sync payload and inventory_date from a sync URL or raw JSON."""
     text = (url_or_json or "").strip()
     if text.startswith("http://") or text.startswith("https://"):
         req = urllib.request.Request(text, headers={"User-Agent": "PharmaSave"})
@@ -125,21 +120,17 @@ def fetch_sync_payload(url_or_json: str) -> tuple[list[dict], str]:
         raw = text
 
     parsed = json.loads(raw)
-    if isinstance(parsed, dict) and "medications" in parsed:
-        return parsed["medications"], parsed.get("inventory_date") or datetime.now().strftime("%Y-%m-%d")
+    if isinstance(parsed, dict) and ("medications" in parsed or parsed.get("schema_version") == 2):
+        return parsed, parsed.get("inventory_date") or datetime.now().strftime("%Y-%m-%d")
     if isinstance(parsed, list):
         return parsed, datetime.now().strftime("%Y-%m-%d")
     raise ValueError("Μη αναγνωρίσιμη μορφή δεδομένων συγχρονισμού.")
 
 
-def push_sync_payload(url: str) -> dict:
-    """Send this device's merged medications back to the host server for 2-way sync."""
+def push_sync_payload(url: str, patient_id: int | None = None) -> dict:
+    """Send this device's merged v2 data back to the host server for 2-way sync."""
     body = json.dumps(
-        {
-            "app": "PharmaSave",
-            "inventory_date": datetime.now().strftime("%Y-%m-%d"),
-            "medications": database.export_data(),
-        },
+        database.export_data_v2(patient_id=patient_id),
         ensure_ascii=False,
     ).encode("utf-8")
     req = urllib.request.Request(

@@ -72,6 +72,28 @@ def is_scheduled_on_date(
     return True
 
 
+def _parse_date_safe(date_str: str) -> date | None:
+    if not date_str:
+        return None
+    try:
+        return datetime.strptime(date_str.strip(), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _is_within_condition_dates(med_info: dict, target_date: date) -> bool:
+    """Return True if target_date falls within the linked finite condition window (or if chronic/unlinked)."""
+    if not med_info.get("condition_id") or med_info.get("condition_is_chronic", True):
+        return True
+    c_start = med_info.get("condition_start")
+    c_end = med_info.get("condition_end")
+    if c_start and target_date < c_start:
+        return False
+    if c_end and target_date > c_end:
+        return False
+    return True
+
+
 def _parse_med_record(med_row) -> dict:
     """Normalize a row from database.get_all_medications() into a dict."""
     (
@@ -88,6 +110,17 @@ def _parse_med_record(med_row) -> dict:
         frequency_type,
         frequency_value,
         meal_relation,
+        patient_id,
+        patient_name,
+        patient_color,
+        condition_id,
+        condition_name,
+        condition_is_chronic,
+        condition_start_date,
+        condition_end_date,
+        condition_duration_days,
+        condition_status,
+        is_active,
     ) = med_row
 
     times_list = [t.strip() for t in (schedule_times or "").split(",") if t.strip()]
@@ -103,6 +136,9 @@ def _parse_med_record(med_row) -> dict:
         inv_date = datetime.strptime(inv_date_str, "%Y-%m-%d").date()
     else:
         inv_date = datetime.now().date()
+
+    c_start = _parse_date_safe(condition_start_date)
+    c_end = _parse_date_safe(condition_end_date)
 
     return {
         "id": med_id,
@@ -121,6 +157,19 @@ def _parse_med_record(med_row) -> dict:
         "frequency_type": frequency_type or "daily",
         "frequency_value": str(frequency_value or "1"),
         "meal_relation": meal_relation or "Οποτεδήποτε",
+        "patient_id": patient_id,
+        "patient_name": patient_name or "Κύριος Ασθενής",
+        "patient_color": patient_color or "#10b981",
+        "condition_id": condition_id,
+        "condition_name": condition_name or "",
+        "condition_is_chronic": bool(condition_is_chronic) if condition_id else True,
+        "condition_start_date": condition_start_date or "",
+        "condition_end_date": condition_end_date or "",
+        "condition_start": c_start,
+        "condition_end": c_end,
+        "condition_duration_days": condition_duration_days,
+        "condition_status": condition_status or "Ενεργή",
+        "is_active": bool(is_active),
     }
 
 
@@ -130,18 +179,25 @@ def compute_current_stock(med_info: dict, on_date: date | None = None) -> float:
         on_date = datetime.now().date()
     inv_date = med_info["inv_date"]
     stock = med_info["initial_total"]
+    if not med_info.get("is_active", True):
+        return max(0.0, round(stock, 2))
     if on_date <= inv_date or med_info["per_day_when_taken"] <= 0:
         return max(0.0, round(stock, 2))
 
     days_passed = (on_date - inv_date).days
-    # Fast path for daily
-    if med_info["frequency_type"] == "daily":
+    # Fast path for daily chronic / unlinked
+    if (
+        med_info["frequency_type"] == "daily"
+        and (not med_info.get("condition_id") or med_info.get("condition_is_chronic", True))
+    ):
         consumed = days_passed * med_info["per_day_when_taken"]
         return max(0.0, round(stock - consumed, 2))
 
-    # Exact day-by-day for every_n_days / weekdays (cap at 3650 days safety)
+    # Exact day-by-day for every_n_days / weekdays / finite conditions (cap at 3650 days safety)
     for d_offset in range(min(days_passed, 3650)):
         d = inv_date + timedelta(days=d_offset)
+        if not _is_within_condition_dates(med_info, d):
+            continue
         if is_scheduled_on_date(d, inv_date, med_info["frequency_type"], med_info["frequency_value"]):
             stock -= med_info["per_day_when_taken"]
             if stock <= 0:
@@ -149,18 +205,64 @@ def compute_current_stock(med_info: dict, on_date: date | None = None) -> float:
     return max(0.0, round(stock, 2))
 
 
-def get_depletion_info():
+def compute_condition_sufficiency(med_info: dict, on_date: date | None = None) -> dict | None:
+    """For a medication linked to a finite condition, compute remaining needed vs current stock."""
+    if not med_info.get("condition_id") or med_info.get("condition_is_chronic", True):
+        return None
+    c_start = med_info.get("condition_start")
+    c_end = med_info.get("condition_end")
+    if not c_start or not c_end:
+        return None
+    if on_date is None:
+        on_date = datetime.now().date()
+
+    total_days = max(1, (c_end - c_start).days + 1)
+    if on_date < c_start:
+        elapsed_days = 0
+    elif on_date > c_end:
+        elapsed_days = total_days
+    else:
+        elapsed_days = (on_date - c_start).days + 1
+
+    sim_from = max(on_date, c_start)
+    required_remaining = 0.0
+    if sim_from <= c_end and med_info["per_day_when_taken"] > 0:
+        span = (c_end - sim_from).days + 1
+        for offset in range(span):
+            d = sim_from + timedelta(days=offset)
+            if is_scheduled_on_date(d, med_info["inv_date"], med_info["frequency_type"], med_info["frequency_value"]):
+                required_remaining += med_info["per_day_when_taken"]
+
+    current_stock = compute_current_stock(med_info, on_date)
+    deficit = max(0.0, round(required_remaining - current_stock, 2))
+    return {
+        "required_remaining": round(required_remaining, 2),
+        "current_stock": current_stock,
+        "deficit": deficit,
+        "sufficient": deficit <= 1e-6,
+        "total_days": total_days,
+        "elapsed_days": elapsed_days,
+        "completed": on_date > c_end,
+    }
+
+
+def get_depletion_info(patient_id: int | None = None):
     """Return (earliest_tuple, sorted_list) where each item is
     (name, depletion_date, days_left, current_total, med_info).
     """
-    meds = database.get_all_medications()
+    meds = database.get_all_medications(patient_id=patient_id)
     depletion_list = []
     today = datetime.now().date()
 
     for med in meds:
         info = _parse_med_record(med)
+        if not info.get("is_active", True):
+            continue
         per_taken = info["per_day_when_taken"]
         if per_taken <= 0:
+            continue
+        # Skip already-completed finite therapies
+        if not info.get("condition_is_chronic", True) and info.get("condition_end") and today > info["condition_end"]:
             continue
 
         current_total = compute_current_stock(info, today)
@@ -168,8 +270,10 @@ def get_depletion_info():
             depletion_list.append((info["name"], today, 0.0, 0.0, info))
             continue
 
-        # Simulate forward up to 1825 days (5 years) to find exact depletion date
-        if info["frequency_type"] == "daily":
+        if (
+            info["frequency_type"] == "daily"
+            and info.get("condition_is_chronic", True)
+        ):
             days_left = current_total / per_taken
             depletion_date = today + timedelta(days=int(days_left))
             depletion_list.append((info["name"], depletion_date, days_left, current_total, info))
@@ -179,6 +283,10 @@ def get_depletion_info():
             days_left = 1825.0
             for offset in range(1825):
                 d = today + timedelta(days=offset)
+                if not _is_within_condition_dates(info, d):
+                    if info.get("condition_end") and d > info["condition_end"]:
+                        break
+                    continue
                 if is_scheduled_on_date(d, info["inv_date"], info["frequency_type"], info["frequency_value"]):
                     sim_stock -= per_taken
                     if sim_stock <= 1e-6:
@@ -193,13 +301,15 @@ def get_depletion_info():
     return None, []
 
 
-def generate_schedule(days_ahead: int = 30):
+def generate_schedule(days_ahead: int = 30, patient_id: int | None = None):
     """Return list of (date, list_of_intake_dicts) for the next `days_ahead` days."""
-    meds = database.get_all_medications()
+    meds = database.get_all_medications(patient_id=patient_id)
     start_date = datetime.now().date()
     med_states = []
     for med in meds:
         info = _parse_med_record(med)
+        if not info.get("is_active", True):
+            continue
         stock = compute_current_stock(info, start_date)
         med_states.append({"info": info, "stock": stock})
 
@@ -211,6 +321,8 @@ def generate_schedule(days_ahead: int = 30):
             info = state["info"]
             if info["per_day_when_taken"] <= 0 or state["stock"] <= 1e-6:
                 continue
+            if not _is_within_condition_dates(info, d):
+                continue
             if is_scheduled_on_date(d, info["inv_date"], info["frequency_type"], info["frequency_value"]):
                 will_run_out = (state["stock"] - info["per_day_when_taken"]) <= 1e-6
                 day_entries.append(
@@ -221,6 +333,10 @@ def generate_schedule(days_ahead: int = 30):
                         "times": info["schedule_times"],
                         "meal_relation": info["meal_relation"],
                         "runs_out_today": will_run_out,
+                        "patient_id": info["patient_id"],
+                        "patient_name": info["patient_name"],
+                        "patient_color": info["patient_color"],
+                        "condition_name": info["condition_name"],
                     }
                 )
                 state["stock"] = max(0.0, state["stock"] - info["per_day_when_taken"])
@@ -229,9 +345,9 @@ def generate_schedule(days_ahead: int = 30):
     return schedule
 
 
-def generate_month_calendar_data(year: int, month: int) -> dict[date, list[dict]]:
+def generate_month_calendar_data(year: int, month: int, patient_id: int | None = None) -> dict[date, list[dict]]:
     """Return a mapping {date: [entry_dict, ...]} for every day in (year, month)."""
-    meds = database.get_all_medications()
+    meds = database.get_all_medications(patient_id=patient_id)
     today = datetime.now().date()
     month_start = date(year, month, 1)
     if month == 12:
@@ -244,6 +360,8 @@ def generate_month_calendar_data(year: int, month: int) -> dict[date, list[dict]
     med_states = []
     for med in meds:
         info = _parse_med_record(med)
+        if not info.get("is_active", True):
+            continue
         stock = compute_current_stock(info, sim_start)
         med_states.append({"info": info, "stock": stock})
 
@@ -260,6 +378,8 @@ def generate_month_calendar_data(year: int, month: int) -> dict[date, list[dict]
                 continue
             if info["per_day_when_taken"] <= 0 or state["stock"] <= 1e-6:
                 continue
+            if not _is_within_condition_dates(info, d):
+                continue
             if is_scheduled_on_date(d, info["inv_date"], info["frequency_type"], info["frequency_value"]):
                 will_run_out = (state["stock"] - info["per_day_when_taken"]) <= 1e-6
                 if month_start <= d < next_month_start:
@@ -273,6 +393,10 @@ def generate_month_calendar_data(year: int, month: int) -> dict[date, list[dict]
                             "meal_relation": info["meal_relation"],
                             "runs_out_today": will_run_out,
                             "remaining_after": max(0.0, round(state["stock"] - info["per_day_when_taken"], 2)),
+                            "patient_id": info["patient_id"],
+                            "patient_name": info["patient_name"],
+                            "patient_color": info["patient_color"],
+                            "condition_name": info["condition_name"],
                         }
                     )
                 state["stock"] = max(0.0, state["stock"] - info["per_day_when_taken"])

@@ -33,7 +33,7 @@ for FILE in pyproject.toml uv.lock README.md; do
     fi
 done
 
-for PYFILE in src/main.py src/gui_flet.py src/database.py src/calculations.py src/models.py src/version.py src/sync_service.py; do
+for PYFILE in src/main.py src/gui_flet.py src/database.py src/calculations.py src/models.py src/version.py src/sync_service.py src/pharma_kb.py src/patient_dashboard.py; do
     if [ -f "$PYFILE" ]; then
         cp -p "$PYFILE" "$ANDROID_STAGE/src/"
     fi

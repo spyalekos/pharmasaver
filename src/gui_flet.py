@@ -12,6 +12,8 @@ from fpdf import FPDF
 
 import calculations
 import database
+import patient_dashboard
+import pharma_kb
 import sync_service
 from version import __version__
 
@@ -172,12 +174,27 @@ class MedicationApp:
 
         self.file_picker = ft.FilePicker()
         self.url_launcher = ft.UrlLauncher()
+        self.clipboard = ft.Clipboard()
         self.page.services.append(self.file_picker)
         self.page.services.append(self.url_launcher)
+        self.page.services.append(self.clipboard)
 
         self.selected_med_id: int | None = None
         self.search_query: str = ""
         self.current_nav_index: int = 0
+        self.condition_filter_id: int | None = None
+
+        saved_pid = database.get_setting("active_patient_id", "all")
+        if saved_pid == "0":
+            self.active_patient_id = 0
+        elif saved_pid and saved_pid != "all":
+            try:
+                pid_int = int(saved_pid)
+                self.active_patient_id = pid_int if database.get_patient(pid_int) else None
+            except ValueError:
+                self.active_patient_id = None
+        else:
+            self.active_patient_id = None
 
         today = datetime.now().date()
         self.cal_year: int = today.year
@@ -191,113 +208,284 @@ class MedicationApp:
         self.cal_grid_col: ft.Column | None = None
         self.cal_detail_col: ft.Column | None = None
         self.cal_month_label: ft.Text | None = None
+        self.patient_switcher_btn: ft.Container | None = None
 
         self.build()
 
+    def _palette_dict(self) -> dict:
+        return {
+            "BG_DARK": BG_DARK,
+            "SURFACE": SURFACE,
+            "SURFACE_ALT": SURFACE_ALT,
+            "SURFACE_HOVER": SURFACE_HOVER,
+            "BORDER_COLOR": BORDER_COLOR,
+            "PRIMARY": PRIMARY,
+            "PRIMARY_DARK": PRIMARY_DARK,
+            "PRIMARY_LIGHT": PRIMARY_LIGHT,
+            "PRIMARY_BG": PRIMARY_BG,
+            "TEXT_PRIMARY": TEXT_PRIMARY,
+            "TEXT_SECONDARY": TEXT_SECONDARY,
+            "TEXT_MUTED": TEXT_MUTED,
+            "AMBER": AMBER,
+            "AMBER_BG": AMBER_BG,
+            "RED": RED,
+            "RED_BG": RED_BG,
+        }
+
+    def set_active_patient(self, pid: int | None, refresh_ui: bool = True):
+        self.active_patient_id = pid
+        self.condition_filter_id = None
+        database.set_setting("active_patient_id", str(pid) if pid is not None else "all")
+        self.refresh_patient_switcher()
+        if refresh_ui:
+            self._render_current_tab()
+
+    def _patient_switcher_content(self) -> ft.Row:
+        if self.active_patient_id is None:
+            return ft.Row(
+                spacing=6,
+                tight=True,
+                controls=[
+                    ft.Icon(ft.Icons.GROUPS_ROUNDED, size=16, color=PRIMARY_LIGHT),
+                    ft.Text("Όλοι" if not self.is_desktop() else "Όλοι οι Ασθενείς", size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Icon(ft.Icons.ARROW_DROP_DOWN_ROUNDED, size=16, color=TEXT_SECONDARY),
+                ],
+            )
+        if self.active_patient_id == 0:
+            return ft.Row(
+                spacing=6,
+                tight=True,
+                controls=[
+                    ft.Icon(ft.Icons.INVENTORY_2_ROUNDED, size=16, color=TEXT_SECONDARY),
+                    ft.Text("Απόθεμα" if not self.is_desktop() else "Κοινό Απόθεμα", size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Icon(ft.Icons.ARROW_DROP_DOWN_ROUNDED, size=16, color=TEXT_SECONDARY),
+                ],
+            )
+        p = database.get_patient(self.active_patient_id)
+        if not p:
+            self.active_patient_id = None
+            return self._patient_switcher_content()
+        return ft.Row(
+            spacing=6,
+            tight=True,
+            controls=[
+                ft.Container(width=10, height=10, border_radius=5, bgcolor=p["color_hex"]),
+                ft.Text(p["name"], size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Icon(ft.Icons.ARROW_DROP_DOWN_ROUNDED, size=16, color=TEXT_SECONDARY),
+            ],
+        )
+
+    def refresh_patient_switcher(self):
+        if self.patient_switcher_btn is not None:
+            self.patient_switcher_btn.content = self._patient_switcher_content()
+
+    def _open_patient_switcher_menu(self, e):
+        patients = database.get_all_patients()
+        items = [
+            ft.Container(
+                bgcolor=PRIMARY_BG if self.active_patient_id is None else SURFACE_ALT,
+                border=ft.Border.all(1, PRIMARY if self.active_patient_id is None else BORDER_COLOR),
+                border_radius=8,
+                padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                on_click=lambda ev: (self.page.pop_dialog(), self.set_active_patient(None, refresh_ui=True)),
+                content=ft.Row(
+                    spacing=10,
+                    controls=[
+                        ft.Icon(ft.Icons.GROUPS_ROUNDED, size=18, color=PRIMARY_LIGHT),
+                        ft.Text("Όλοι οι Ασθενείς", size=13, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ],
+                ),
+            )
+        ]
+        for p in patients:
+            is_sel = self.active_patient_id == p["id"]
+            items.append(
+                ft.Container(
+                    bgcolor=PRIMARY_BG if is_sel else SURFACE_ALT,
+                    border=ft.Border.all(1, PRIMARY if is_sel else BORDER_COLOR),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                    on_click=lambda ev, pid=p["id"]: (self.page.pop_dialog(), self.set_active_patient(pid, refresh_ui=True)),
+                    content=ft.Row(
+                        spacing=10,
+                        controls=[
+                            ft.Container(width=12, height=12, border_radius=6, bgcolor=p["color_hex"]),
+                            ft.Text(p["name"], size=13, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                        ],
+                    ),
+                )
+            )
+
+        items.append(
+            ft.Container(
+                bgcolor=PRIMARY_BG if self.active_patient_id == 0 else SURFACE_ALT,
+                border=ft.Border.all(1, PRIMARY if self.active_patient_id == 0 else BORDER_COLOR),
+                border_radius=8,
+                padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                on_click=lambda ev: (self.page.pop_dialog(), self.set_active_patient(0, refresh_ui=True)),
+                content=ft.Row(
+                    spacing=10,
+                    controls=[
+                        ft.Icon(ft.Icons.INVENTORY_2_ROUNDED, size=18, color=TEXT_SECONDARY),
+                        ft.Text("Κοινό Απόθεμα (Δοσολογία = 0)", size=13, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ],
+                ),
+            )
+        )
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Επιλογή Ασθενή", weight=ft.FontWeight.BOLD),
+            bgcolor=SURFACE,
+            content=ft.Column(tight=True, spacing=8, width=320, controls=items),
+            actions=[
+                ft.Button(
+                    content="Διαχείριση Ασθενών",
+                    icon=ft.Icons.MANAGE_ACCOUNTS_ROUNDED,
+                    bgcolor=PRIMARY_DARK,
+                    color="#ffffff",
+                    on_click=lambda ev: (
+                        self.page.pop_dialog(),
+                        patient_dashboard.open_patients_manager_dialog(self, self._palette_dict()),
+                    ),
+                ),
+                ft.TextButton(content="Κλείσιμο", on_click=lambda ev: self.close_dialog()),
+            ],
+        )
+        self.page.show_dialog(dlg)
+
     def build(self):
         is_desk = self.is_desktop()
+        self.patient_switcher_btn = ft.Container(
+            height=36,
+            border_radius=18,
+            bgcolor=SURFACE_ALT,
+            border=ft.Border.all(1, PRIMARY_DARK),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=4),
+            alignment=ft.Alignment(0, 0),
+            tooltip="Εναλλαγή ενεργού ασθενή",
+            on_click=self._open_patient_switcher_menu,
+            content=self._patient_switcher_content(),
+        )
+        header_top_row = ft.Row(
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            controls=[
+                ft.Row(
+                    spacing=10,
+                    expand=True,
+                    controls=[
+                        ft.Container(
+                            width=36,
+                            height=36,
+                            border_radius=10,
+                            bgcolor=PRIMARY_BG,
+                            border=ft.Border.all(1, PRIMARY),
+                            alignment=ft.Alignment(0, 0),
+                            content=ft.Icon(ft.Icons.MEDICATION_ROUNDED, color=PRIMARY_LIGHT, size=20),
+                        ),
+                        ft.Column(
+                            spacing=1,
+                            expand=True,
+                            controls=[
+                                ft.Row(
+                                    spacing=6,
+                                    controls=[
+                                        ft.Text("PharmaSave", size=17 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                        ft.Container(
+                                            bgcolor=PRIMARY_BG,
+                                            border=ft.Border.all(1, PRIMARY_DARK),
+                                            border_radius=6,
+                                            padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                                            content=ft.Text(f"v{__version__}", size=10, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                                        ),
+                                    ],
+                                ),
+                                ft.Text(
+                                    "Έξυπνη διαχείριση αγωγής, δοσολογίας & αποθέματος" if is_desk else "Αγωγή, δοσολογία & απόθεμα",
+                                    size=11,
+                                    color=TEXT_SECONDARY,
+                                    max_lines=1,
+                                    overflow=ft.TextOverflow.ELLIPSIS,
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    spacing=6,
+                    controls=[
+                        *(
+                            [self.patient_switcher_btn]
+                            if is_desk
+                            else []
+                        ),
+                        ft.Container(
+                            width=36,
+                            height=36,
+                            border_radius=10,
+                            bgcolor=SURFACE_ALT,
+                            border=ft.Border.all(1, BORDER_COLOR),
+                            alignment=ft.Alignment(0, 0),
+                            tooltip="Ανοιχτό θέμα" if self.is_dark_mode else "Σκούρο θέμα",
+                            on_click=self.toggle_theme,
+                            content=ft.Icon(
+                                ft.Icons.LIGHT_MODE_ROUNDED if self.is_dark_mode else ft.Icons.DARK_MODE_ROUNDED,
+                                color="#fbbf24" if self.is_dark_mode else "#1e293b",
+                                size=20,
+                            ),
+                        ),
+                        ft.Container(
+                            width=36,
+                            height=36,
+                            border_radius=10,
+                            bgcolor=SURFACE_ALT,
+                            border=ft.Border.all(1, BORDER_COLOR),
+                            alignment=ft.Alignment(0, 0),
+                            tooltip="Βοήθεια",
+                            visible=not is_desk,
+                            on_click=self._open_help_mobile,
+                            content=ft.Icon(
+                                ft.Icons.HELP_OUTLINE_ROUNDED,
+                                color=TEXT_PRIMARY,
+                                size=20,
+                            ),
+                        ),
+                        ft.Button(
+                            content=ft.Row(
+                                spacing=4,
+                                tight=True,
+                                controls=[
+                                    ft.Icon(ft.Icons.ADD_ROUNDED, size=18, color="#ffffff"),
+                                    ft.Text("Νέο Φάρμακο" if is_desk else "Νέο", weight=ft.FontWeight.BOLD, color="#ffffff", size=13),
+                                ],
+                            ),
+                            bgcolor=PRIMARY_DARK,
+                            on_click=self.add_medication,
+                        ),
+                    ],
+                ),
+            ],
+        )
+
         header = ft.Container(
             bgcolor=SURFACE,
             border=ft.Border.only(bottom=ft.BorderSide(1, BORDER_COLOR)),
-            padding=ft.Padding.symmetric(horizontal=20 if is_desk else 12, vertical=12 if is_desk else 10),
-            content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            padding=ft.Padding.symmetric(horizontal=20 if is_desk else 12, vertical=12 if is_desk else 8),
+            content=header_top_row
+            if is_desk
+            else ft.Column(
+                spacing=8,
                 controls=[
+                    header_top_row,
                     ft.Row(
-                        spacing=10,
-                        expand=True,
-                        controls=[
-                            ft.Container(
-                                width=36,
-                                height=36,
-                                border_radius=10,
-                                bgcolor=PRIMARY_BG,
-                                border=ft.Border.all(1, PRIMARY),
-                                alignment=ft.Alignment(0, 0),
-                                content=ft.Icon(ft.Icons.MEDICATION_ROUNDED, color=PRIMARY_LIGHT, size=20),
-                            ),
-                            ft.Column(
-                                spacing=1,
-                                expand=True,
-                                controls=[
-                                    ft.Row(
-                                        spacing=6,
-                                        controls=[
-                                            ft.Text("PharmaSave", size=17 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                                            ft.Container(
-                                                bgcolor=PRIMARY_BG,
-                                                border=ft.Border.all(1, PRIMARY_DARK),
-                                                border_radius=6,
-                                                padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-                                                content=ft.Text(f"v{__version__}", size=10, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
-                                            ),
-                                        ],
-                                    ),
-                                    ft.Text(
-                                        "Έξυπνη διαχείριση αγωγής, δοσολογίας & αποθέματος" if is_desk else "Αγωγή, δοσολογία & απόθεμα",
-                                        size=11,
-                                        color=TEXT_SECONDARY,
-                                        max_lines=1,
-                                        overflow=ft.TextOverflow.ELLIPSIS,
-                                    ),
-                                ],
-                            ),
-                        ],
-                    ),
-                    ft.Row(
-                        spacing=6,
-                        controls=[
-                            ft.Container(
-                                width=36,
-                                height=36,
-                                border_radius=10,
-                                bgcolor=SURFACE_ALT,
-                                border=ft.Border.all(1, BORDER_COLOR),
-                                alignment=ft.Alignment(0, 0),
-                                tooltip="Ανοιχτό θέμα" if self.is_dark_mode else "Σκούρο θέμα",
-                                on_click=self.toggle_theme,
-                                content=ft.Icon(
-                                    ft.Icons.LIGHT_MODE_ROUNDED if self.is_dark_mode else ft.Icons.DARK_MODE_ROUNDED,
-                                    color="#fbbf24" if self.is_dark_mode else "#1e293b",
-                                    size=20,
-                                ),
-                            ),
-                            ft.Container(
-                                width=36,
-                                height=36,
-                                border_radius=10,
-                                bgcolor=SURFACE_ALT,
-                                border=ft.Border.all(1, BORDER_COLOR),
-                                alignment=ft.Alignment(0, 0),
-                                tooltip="Βοήθεια",
-                                visible=not is_desk,
-                                on_click=self._open_help_mobile,
-                                content=ft.Icon(
-                                    ft.Icons.HELP_OUTLINE_ROUNDED,
-                                    color=TEXT_PRIMARY,
-                                    size=20,
-                                ),
-                            ),
-                            ft.Button(
-                                content=ft.Row(
-                                    spacing=4,
-                                    tight=True,
-                                    controls=[
-                                        ft.Icon(ft.Icons.ADD_ROUNDED, size=18, color="#ffffff"),
-                                        ft.Text("Νέο Φάρμακο" if is_desk else "Νέο", weight=ft.FontWeight.BOLD, color="#ffffff", size=13),
-                                    ],
-                                ),
-                                bgcolor=PRIMARY_DARK,
-                                on_click=self.add_medication,
-                            ),
-                        ],
+                        alignment=ft.MainAxisAlignment.START,
+                        controls=[self.patient_switcher_btn],
                     ),
                 ],
             ),
         )
 
         self.nav_rail = ft.NavigationRail(
-            selected_index=self.current_nav_index if self.current_nav_index < 6 else 0,
+            selected_index=self.current_nav_index if self.current_nav_index < 7 else 0,
             label_type=ft.NavigationRailLabelType.ALL,
             bgcolor=SURFACE,
             indicator_color=PRIMARY_BG,
@@ -308,6 +496,11 @@ class MedicationApp:
                     icon=ft.Icons.MEDICATION_OUTLINED,
                     selected_icon=ft.Icons.MEDICATION_ROUNDED,
                     label="Φάρμακα",
+                ),
+                ft.NavigationRailDestination(
+                    icon=ft.Icons.BADGE_OUTLINED,
+                    selected_icon=ft.Icons.BADGE_ROUNDED,
+                    label="Καρτέλα",
                 ),
                 ft.NavigationRailDestination(
                     icon=ft.Icons.CALENDAR_MONTH_OUTLINED,
@@ -364,12 +557,13 @@ class MedicationApp:
             self.page.window.visible = True
         else:
             self.page.navigation_bar = ft.NavigationBar(
-                selected_index=self.current_nav_index if self.current_nav_index < 5 else 0,
+                selected_index=self.current_nav_index if self.current_nav_index < 6 else 0,
                 bgcolor=SURFACE,
                 indicator_color=PRIMARY_BG,
                 on_change=self.nav_changed,
                 destinations=[
                     ft.NavigationBarDestination(icon=ft.Icons.MEDICATION_OUTLINED, selected_icon=ft.Icons.MEDICATION_ROUNDED, label="Φάρμακα"),
+                    ft.NavigationBarDestination(icon=ft.Icons.BADGE_OUTLINED, selected_icon=ft.Icons.BADGE_ROUNDED, label="Καρτέλα"),
                     ft.NavigationBarDestination(icon=ft.Icons.CALENDAR_MONTH_OUTLINED, selected_icon=ft.Icons.CALENDAR_MONTH_ROUNDED, label="Ημερολόγιο"),
                     ft.NavigationBarDestination(icon=ft.Icons.TIMELINE_OUTLINED, selected_icon=ft.Icons.TIMELINE_ROUNDED, label="Εξάντληση"),
                     ft.NavigationBarDestination(icon=ft.Icons.INVENTORY_2_OUTLINED, selected_icon=ft.Icons.INVENTORY_2_ROUNDED, label="Απόθεμα"),
@@ -395,7 +589,7 @@ class MedicationApp:
         self._render_current_tab()
 
     def _open_help_mobile(self, e):
-        self.current_nav_index = 5
+        self.current_nav_index = 6
         self._render_current_tab()
 
     def toggle_theme(self, e):
@@ -420,14 +614,18 @@ class MedicationApp:
         if idx == 0:
             self.content.content = self.create_medications_tab()
         elif idx == 1:
-            self.content.content = self.create_calendar_tab()
+            self.content.content = patient_dashboard.build_patient_dashboard(
+                self, self._palette_dict(), PDF, _open_file_cross_platform
+            )
         elif idx == 2:
-            self.content.content = self.create_schedule_tab()
+            self.content.content = self.create_calendar_tab()
         elif idx == 3:
-            self.content.content = self.create_stock_tab()
+            self.content.content = self.create_schedule_tab()
         elif idx == 4:
-            self.content.content = self.create_io_tab()
+            self.content.content = self.create_stock_tab()
         elif idx == 5:
+            self.content.content = self.create_io_tab()
+        elif idx == 6:
             self.content.content = self.create_help_tab()
         self.page.update()
 
@@ -466,10 +664,11 @@ class MedicationApp:
         )
 
     def _build_summary_row(self) -> ft.Row:
-        meds = database.get_all_medications()
-        earliest, depletion_list = calculations.get_depletion_info()
+        pid = self.active_patient_id
+        meds = database.get_all_medications(patient_id=pid)
+        earliest, depletion_list = calculations.get_depletion_info(patient_id=pid)
         today = datetime.now().date()
-        cal_today = calculations.generate_month_calendar_data(today.year, today.month).get(today, [])
+        cal_today = calculations.generate_month_calendar_data(today.year, today.month, patient_id=pid).get(today, [])
 
         low_count = sum(1 for _, _, days, _, _ in depletion_list if days <= 7)
         if earliest:
@@ -484,14 +683,15 @@ class MedicationApp:
             e_color = TEXT_SECONDARY
             e_bg = SURFACE_ALT
 
+        active_count = sum(1 for m in meds if (bool(m[23]) if len(m) > 23 else True))
         return ft.ResponsiveRow(
             spacing=12,
             run_spacing=10,
             controls=[
                 self._stat_card(
                     "Σύνολο Φαρμάκων",
-                    str(len(meds)),
-                    f"{len(cal_today)} προγραμματισμένα σήμερα",
+                    str(active_count),
+                    f"{len(cal_today)} προγραμματισμένα σήμερα" + (f" • {len(meds) - active_count} ανενεργά" if len(meds) > active_count else ""),
                     ft.Icons.MEDICATION_ROUNDED,
                     PRIMARY_LIGHT,
                     PRIMARY_BG,
@@ -534,12 +734,33 @@ class MedicationApp:
             on_change=self._on_search_change,
         )
 
+        cond_options = [ft.dropdown.Option("all", "Όλες οι παθήσεις")]
+        for cd in database.get_conditions(patient_id=self.active_patient_id):
+            cond_options.append(ft.dropdown.Option(str(cd["id"]), cd["name"]))
+        cond_filter_dd = ft.Dropdown(
+            label="Πάθηση",
+            value=str(self.condition_filter_id) if self.condition_filter_id else "all",
+            width=210,
+            border=ft.OutlineInputBorder(
+                border_radius=10,
+                side=ft.BorderSide(1, BORDER_COLOR),
+            ),
+            options=cond_options,
+        )
+
+        def on_cond_filter(ev):
+            val = cond_filter_dd.value
+            self.condition_filter_id = int(val) if val and val != "all" else None
+            self.load_medications()
+
+        cond_filter_dd.on_change = on_cond_filter
+
         btn_row = ft.Row(
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             wrap=True,
             run_spacing=8,
             controls=[
-                search_field,
+                ft.Row(spacing=8, wrap=True, controls=[search_field, cond_filter_dd]),
                 ft.Row(
                     spacing=8,
                     wrap=True,
@@ -636,21 +857,27 @@ class MedicationApp:
         if self.med_table is None:
             return
         self.med_table.rows.clear()
-        meds = database.get_all_medications()
+        meds = database.get_all_medications(patient_id=self.active_patient_id)
         today = datetime.now().date()
 
         for med in meds:
             info = calculations._parse_med_record(med)
+            if self.condition_filter_id is not None and info["condition_id"] != self.condition_filter_id:
+                continue
             if self.search_query:
                 if (
                     self.search_query not in info["name"].lower()
                     and self.search_query not in info["type"].lower()
+                    and self.search_query not in info["condition_name"].lower()
+                    and self.search_query not in info["patient_name"].lower()
                 ):
                     continue
 
             live_balance = calculations.compute_current_stock(info, today)
             per_taken = info["per_day_when_taken"]
-            if per_taken > 0:
+            if not info.get("is_active", True):
+                status_text, status_fg, status_bg = "Ανενεργό", TEXT_MUTED, SURFACE_ALT
+            elif per_taken > 0:
                 if live_balance <= 0:
                     status_text, status_fg, status_bg = "Εξαντλήθηκε", RED, RED_BG
                 else:
@@ -674,10 +901,26 @@ class MedicationApp:
 
             dose_str = f"{calculations.format_qty(info['dose_amount'])} / φορά"
 
+            name_controls = [ft.Text(info["name"], size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)]
+            if self.active_patient_id is None:
+                name_controls.append(
+                    ft.Container(
+                        bgcolor=SURFACE_ALT,
+                        border=ft.Border.all(1, info["patient_color"]),
+                        border_radius=6,
+                        padding=ft.Padding.symmetric(horizontal=5, vertical=1),
+                        content=ft.Text(info["patient_name"], size=9, weight=ft.FontWeight.BOLD, color=info["patient_color"]),
+                    )
+                )
+            if info["condition_name"]:
+                name_controls.append(
+                    ft.Text(info["condition_name"], size=10, color=TEXT_MUTED)
+                )
+
             row = ft.DataRow(
                 selected=(info["id"] == self.selected_med_id),
                 cells=[
-                    ft.DataCell(ft.Text(info["name"], size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
+                    ft.DataCell(ft.Column(spacing=2, alignment=ft.MainAxisAlignment.CENTER, controls=name_controls)),
                     ft.DataCell(ft.Text(info["type"], size=12, color=TEXT_SECONDARY)),
                     ft.DataCell(ft.Text(f"{info['boxes']} κ. + {calculations.format_qty(info['pieces'])}", size=12, color=TEXT_PRIMARY)),
                     ft.DataCell(ft.Text(f"{calculations.format_qty(live_balance)} τεμ.", size=12, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT)),
@@ -748,10 +991,54 @@ class MedicationApp:
         is_edit = med_info is not None
         title = "Επεξεργασία Φαρμάκου" if is_edit else "Νέο Φάρμακο & Δοσολογία"
 
+        patients = database.get_all_patients()
+        if is_edit:
+            init_pid = med_info["patient_id"] if med_info.get("patient_id") else 0
+        else:
+            init_pid = self.active_patient_id if self.active_patient_id is not None else database.get_default_patient_id()
+        patient_dd = ft.Dropdown(
+            label="Ασθενής / Προορισμός",
+            value=str(init_pid),
+            width=250,
+            border=ft.OutlineInputBorder(border_radius=8),
+            options=[ft.dropdown.Option("0", "Κοινό Απόθεμα (Χωρίς ασθενή)")]
+            + [ft.dropdown.Option(str(p["id"]), p["name"]) for p in patients],
+        )
+
+        init_cid = str(med_info["condition_id"]) if (is_edit and med_info.get("condition_id")) else "none"
+        condition_dd = ft.Dropdown(
+            label="Πάθηση (προαιρετικό)",
+            value=init_cid,
+            width=250,
+            border=ft.OutlineInputBorder(border_radius=8),
+            options=[],
+        )
+
+        def refresh_condition_options(pid_val: int, keep_current: bool = False):
+            opts = [ft.dropdown.Option("none", "Χωρίς πάθηση")]
+            conds = database.get_conditions(patient_id=pid_val if pid_val > 0 else None)
+            for cd in conds:
+                suffix = " (Χρόνια)" if cd["is_chronic"] else f" ({cd['status']})"
+                opts.append(ft.dropdown.Option(str(cd["id"]), f"{cd['name']}{suffix}"))
+            condition_dd.disabled = False
+            condition_dd.options = opts
+            valid_vals = {o.key for o in opts}
+            if not keep_current or condition_dd.value not in valid_vals:
+                condition_dd.value = "none"
+
+        refresh_condition_options(init_pid, keep_current=True)
+
+        is_active_sw = ft.Switch(
+            label="Ενεργή αγωγή (σε χρήση)",
+            tooltip="Απενεργοποιήστε για παύση χωρίς απώλεια δοσολογίας",
+            value=med_info.get("is_active", True) if is_edit else True,
+        )
+
         name_field = ft.TextField(
             label="Όνομα φαρμάκου",
             value=med_info["name"] if is_edit else "",
             autofocus=True,
+            width=340,
             border=ft.OutlineInputBorder(border_radius=8),
         )
         type_field = ft.TextField(
@@ -927,10 +1214,321 @@ class MedicationApp:
             update_preview()
             self.page.update()
 
+        # Active ingredients state & real-time safety banner
+        med_ingredients: list[dict] = (
+            database.get_medication_ingredients(med_info["id"]) if is_edit else []
+        )
+        ing_chips_row = ft.Row(spacing=6, wrap=True)
+        safety_banner_col = ft.Column(spacing=4, visible=False)
+        safety_banner = ft.Container(
+            bgcolor=RED_BG,
+            border=ft.Border.all(1, RED),
+            border_radius=8,
+            padding=10,
+            visible=False,
+            content=safety_banner_col,
+        )
+
+        ing_name_tf = ft.TextField(
+            label="Δραστική ουσία (π.χ. Ticagrelor)",
+            width=220,
+            border=ft.OutlineInputBorder(border_radius=8),
+        )
+        ing_str_tf = ft.TextField(
+            label="Περιεκτ.",
+            width=95,
+            keyboard_type=ft.KeyboardType.NUMBER,
+            border=ft.OutlineInputBorder(border_radius=8),
+        )
+        ing_unit_dd = ft.Dropdown(
+            label="Μονάδα",
+            value="mg",
+            width=90,
+            border=ft.OutlineInputBorder(border_radius=8),
+            options=[
+                ft.dropdown.Option("mg", "mg"),
+                ft.dropdown.Option("mcg", "mcg"),
+                ft.dropdown.Option("g", "g"),
+                ft.dropdown.Option("ml", "ml"),
+                ft.dropdown.Option("IU", "IU"),
+            ],
+        )
+
+        def refresh_safety_banner():
+            pid_now = int(patient_dd.value if patient_dd.value is not None else init_pid)
+            if pid_now == 0:
+                safety_banner_col.controls.clear()
+                safety_banner.visible = False
+                safety_banner_col.visible = False
+                return []
+            bname = (name_field.value or "").strip()
+            excl_id = med_info["id"] if is_edit else None
+
+            # Use local dictionary fallback for live safety check if ingredients list is empty
+            check_ings = list(med_ingredients)
+            inferred_class = ""
+            if not check_ings and bname:
+                loc = pharma_kb.lookup_drug_local(bname)
+                if loc:
+                    check_ings = loc["ingredients"]
+                    inferred_class = loc.get("drug_class", "")
+
+            allergy_hits = pharma_kb.check_allergy_conflicts(pid_now, bname, check_ings, inferred_class)
+            dup_hits = pharma_kb.check_duplicate_ingredients(pid_now, check_ings, exclude_med_id=excl_id)
+            ddi_hits = pharma_kb.check_patient_interactions(
+                pid_now,
+                extra_med_name=bname or "Νέο Φάρμακο",
+                extra_ingredients=check_ings,
+                exclude_med_id=excl_id,
+            )
+            food_hits = pharma_kb.check_patient_food_interactions(
+                pid_now,
+                extra_med_name=bname or "Νέο Φάρμακο",
+                extra_ingredients=check_ings,
+                exclude_med_id=excl_id,
+            )
+
+            safety_banner_col.controls.clear()
+            for c in allergy_hits:
+                safety_banner_col.controls.append(
+                    ft.Text(f"ΠΡΟΣΟΧΗ ΑΛΛΕΡΓΙΑ ({c['severity']}): {c['reason']}", size=12, weight=ft.FontWeight.BOLD, color=RED)
+                )
+            for d in dup_hits:
+                safety_banner_col.controls.append(
+                    ft.Text(f"ΔΙΠΛΗ ΔΡΑΣΤΙΚΗ: Η ουσία {d['ingredient']} υπάρχει ήδη στο «{d['other_med_name']}».", size=12, weight=ft.FontWeight.BOLD, color=AMBER)
+                )
+            for ix in ddi_hits:
+                ix_c = RED if ix["severity"] == "major" else AMBER
+                safety_banner_col.controls.append(
+                    ft.Text(
+                        f"ΑΛΛΗΛΕΠΙΔΡΑΣΗ [{ix['severity'].upper()}] με {ix['med_a'] if ix['med_b'] == (bname or 'Νέο Φάρμακο') else ix['med_b']}: {ix['description']} ({ix['recommendation']})",
+                        size=11,
+                        weight=ft.FontWeight.BOLD,
+                        color=ix_c,
+                    )
+                )
+            for fx in food_hits:
+                if fx["med_name"] != (bname or "Νέο Φάρμακο"):
+                    continue
+                fx_c = RED if fx["severity"] == "major" else AMBER
+                safety_banner_col.controls.append(
+                    ft.Text(
+                        f"🍽️ ΑΠΑΓΟΡΕΥΣΗ / ΠΡΟΣΟΧΗ ΤΡΟΦΗΣ ({fx['food']}): {fx['description']} ({fx['recommendation']})",
+                        size=11,
+                        weight=ft.FontWeight.BOLD,
+                        color=fx_c,
+                    )
+                )
+
+            has_any = bool(safety_banner_col.controls)
+            has_danger = bool(
+                allergy_hits
+                or any(ix["severity"] == "major" for ix in ddi_hits)
+                or any(fx["severity"] == "major" and fx["med_name"] == (bname or "Νέο Φάρμακο") for fx in food_hits)
+            )
+            safety_banner.visible = has_any
+            safety_banner_col.visible = has_any
+            safety_banner.bgcolor = RED_BG if has_danger else AMBER_BG
+            safety_banner.border = ft.Border.all(1, RED if has_danger else AMBER)
+            return allergy_hits
+
+        def refresh_ing_chips():
+            ing_chips_row.controls.clear()
+            for idx, item in enumerate(med_ingredients):
+                lbl = f"{item['name_en']} {item.get('strength', '')}{item.get('unit', 'mg')}".strip()
+                ing_chips_row.controls.append(
+                    ft.Container(
+                        bgcolor=PRIMARY_BG,
+                        border=ft.Border.all(1, PRIMARY_DARK),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                        content=ft.Row(
+                            spacing=4,
+                            tight=True,
+                            controls=[
+                                ft.Text(lbl, size=11, weight=ft.FontWeight.W_600, color=PRIMARY_LIGHT),
+                                ft.IconButton(
+                                    icon=ft.Icons.CLOSE_ROUNDED,
+                                    icon_size=14,
+                                    icon_color=RED,
+                                    on_click=lambda ev, i=idx: (
+                                        med_ingredients.pop(i),
+                                        refresh_ing_chips(),
+                                        refresh_safety_banner(),
+                                        self.page.update(),
+                                    ),
+                                ),
+                            ],
+                        ),
+                    )
+                )
+            if not med_ingredients:
+                ing_chips_row.controls.append(
+                    ft.Text("Δεν έχουν προστεθεί δραστικές ουσίες.", size=11, italic=True, color=TEXT_MUTED)
+                )
+
+        def add_manual_ingredient(ev):
+            nm = (ing_name_tf.value or "").strip()
+            if not nm:
+                self.show_warning("Εισάγετε όνομα δραστικής ουσίας.")
+                return
+            med_ingredients.append(
+                {
+                    "name_en": nm,
+                    "name_el": "",
+                    "strength": (ing_str_tf.value or "").strip(),
+                    "unit": ing_unit_dd.value or "mg",
+                    "drug_class": "",
+                }
+            )
+            ing_name_tf.value = ""
+            ing_str_tf.value = ""
+            refresh_ing_chips()
+            refresh_safety_banner()
+            self.page.update()
+
+        lookup_btn = ft.Button(
+            content="Αναζήτηση Δραστικών",
+            icon=ft.Icons.CLOUD_DOWNLOAD_ROUNDED,
+            bgcolor=SURFACE_ALT,
+            color=PRIMARY_LIGHT,
+        )
+
+        async def do_lookup_drug(ev):
+            q = (name_field.value or "").strip()
+            if not q:
+                self.show_warning("Γράψτε πρώτα το όνομα του φαρμάκου.")
+                return
+            lookup_btn.disabled = True
+            self.page.update()
+            try:
+                res = await asyncio.to_thread(pharma_kb.lookup_drug_online, q)
+                if res and res.get("ingredients"):
+                    med_ingredients.clear()
+                    med_ingredients.extend(res["ingredients"])
+                    if res.get("drug_class") and (not type_field.value or type_field.value == "Δισκίο"):
+                        type_field.value = res["drug_class"]
+                    refresh_ing_chips()
+                    refresh_safety_banner()
+                    self.show_success(f"Βρέθηκαν {len(med_ingredients)} δραστικές ({res.get('source', 'Βάση')}).")
+                else:
+                    self.show_warning("Δεν βρέθηκαν δραστικές ουσίες. Προσθέστε χειροκίνητα.")
+            except Exception as ex:
+                self.show_error(f"Σφάλμα αναζήτησης: {ex}")
+            finally:
+                lookup_btn.disabled = False
+                self.page.update()
+
+        lookup_btn.on_click = do_lookup_drug
+
+        def on_patient_change(ev):
+            pid_now = int(patient_dd.value or init_pid)
+            refresh_condition_options(pid_now, keep_current=False)
+            refresh_safety_banner()
+            self.page.update()
+
+        patient_dd.on_change = on_patient_change
+
+        med_sugg_col = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO)
+        med_sugg_box = ft.Container(
+            bgcolor=SURFACE_ALT,
+            border=ft.Border.all(1, BORDER_COLOR),
+            border_radius=8,
+            padding=6,
+            height=130,
+            visible=False,
+            content=med_sugg_col,
+        )
+
+        def select_med_suggestion(item: dict):
+            name_field.value = item["name"]
+            if item.get("drug_class") and (not type_field.value or type_field.value == "Δισκίο"):
+                type_field.value = item["drug_class"]
+            if item.get("ingredients"):
+                med_ingredients.clear()
+                med_ingredients.extend(item["ingredients"])
+                refresh_ing_chips()
+            med_sugg_box.visible = False
+            refresh_safety_banner()
+            self.page.update()
+
+        def on_med_name_change(ev):
+            q = (name_field.value or "").strip()
+            med_sugg_col.controls.clear()
+            if len(q) >= 2:
+                matches = pharma_kb.search_med_catalog(q, limit=8)
+                for item in matches:
+                    med_sugg_col.controls.append(
+                        ft.Container(
+                            bgcolor=SURFACE,
+                            border=ft.Border.all(1, BORDER_COLOR),
+                            border_radius=6,
+                            padding=ft.Padding.symmetric(horizontal=8, vertical=5),
+                            on_click=lambda e2, it=item: select_med_suggestion(it),
+                            content=ft.Row(
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                controls=[
+                                    ft.Text(item["name"], size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                    ft.Text(item["sub"], size=10, color=PRIMARY_LIGHT, expand=True, text_align=ft.TextAlign.RIGHT, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                                ],
+                            ),
+                        )
+                    )
+                med_sugg_box.visible = bool(matches)
+            else:
+                med_sugg_box.visible = False
+            refresh_safety_banner()
+            self.page.update()
+
+        name_field.on_change = on_med_name_change
+
+        refresh_ing_chips()
+        refresh_safety_banner()
+
         freq_dropdown.on_change = on_freq_change
         dose_field.on_change = lambda e: (update_preview(), self.page.update())
         every_n_field.on_change = lambda e: (update_preview(), self.page.update())
         update_preview()
+
+        def _commit_save(name, typ, ppb, boxes, pieces, dose_amt, times_str, ftype, fval, meal_rel, pid_now, cid_now, is_act):
+            if is_edit:
+                database.update_medication(
+                    med_info["id"],
+                    name,
+                    typ,
+                    ppb,
+                    boxes,
+                    pieces,
+                    dose_amount=dose_amt,
+                    schedule_times=times_str,
+                    frequency_type=ftype,
+                    frequency_value=fval,
+                    meal_relation=meal_rel,
+                    patient_id=pid_now,
+                    condition_id=cid_now,
+                    ingredients=med_ingredients,
+                    is_active=is_act,
+                )
+            else:
+                database.add_medication(
+                    name,
+                    typ,
+                    ppb,
+                    boxes,
+                    pieces,
+                    dose_amount=dose_amt,
+                    schedule_times=times_str,
+                    frequency_type=ftype,
+                    frequency_value=fval,
+                    meal_relation=meal_rel,
+                    patient_id=pid_now,
+                    condition_id=cid_now,
+                    ingredients=med_ingredients,
+                    is_active=is_act,
+                )
+
+            self._render_current_tab()
+            self.show_success(f"Αποθηκεύτηκε το «{name}».")
 
         def save_medication(e):
             name = (name_field.value or "").strip()
@@ -971,37 +1569,34 @@ class MedicationApp:
                 fval = "1"
 
             meal_rel = meal_dropdown.value or "Οποτεδήποτε"
+            pid_now = int(patient_dd.value or init_pid)
+            cid_now = int(condition_dd.value) if condition_dd.value and condition_dd.value != "none" else None
+            is_act = bool(is_active_sw.value)
 
-            if is_edit:
-                database.update_medication(
-                    med_info["id"],
-                    name,
-                    typ,
-                    ppb,
-                    boxes,
-                    pieces,
-                    dose_amount=dose_amt,
-                    schedule_times=times_str,
-                    frequency_type=ftype,
-                    frequency_value=fval,
-                    meal_relation=meal_rel,
-                )
-            else:
-                database.add_medication(
-                    name,
-                    typ,
-                    ppb,
-                    boxes,
-                    pieces,
-                    dose_amount=dose_amt,
-                    schedule_times=times_str,
-                    frequency_type=ftype,
-                    frequency_value=fval,
-                    meal_relation=meal_rel,
-                )
+            allergy_hits = refresh_safety_banner() if is_act else []
+            if allergy_hits:
+                reasons = "\n".join(f"• {c['reason']} ({c['severity']})" for c in allergy_hits)
 
-            self._render_current_tab()
-            self.show_success(f"Αποθηκεύτηκε το «{name}».")
+                def confirm_anyway(ev):
+                    self.page.pop_dialog()
+                    _commit_save(name, typ, ppb, boxes, pieces, dose_amt, times_str, ftype, fval, meal_rel, pid_now, cid_now, is_act)
+
+                warn_dlg = ft.AlertDialog(
+                    modal=True,
+                    title=ft.Text("ΠΡΟΕΙΔΟΠΟΙΗΣΗ ΑΛΛΕΡΓΙΑΣ", weight=ft.FontWeight.BOLD, color=RED),
+                    bgcolor=SURFACE,
+                    content=ft.Text(
+                        f"Ο ασθενής έχει δηλωμένη αλλεργία:\n{reasons}\n\nΘέλετε σίγουρα να αποθηκεύσετε αυτό το φάρμακο;"
+                    ),
+                    actions=[
+                        ft.TextButton(content="Αποθήκευση παρ' όλα αυτά", style=ft.ButtonStyle(color=RED), on_click=confirm_anyway),
+                        ft.TextButton(content="Ακύρωση", on_click=lambda ev: self.close_dialog()),
+                    ],
+                )
+                self.page.show_dialog(warn_dlg)
+                return
+
+            _commit_save(name, typ, ppb, boxes, pieces, dose_amt, times_str, ftype, fval, meal_rel, pid_now, cid_now, is_act)
 
         def cancel_form(e):
             self._render_current_tab()
@@ -1037,9 +1632,32 @@ class MedicationApp:
             scroll=ft.ScrollMode.AUTO,
             expand=True,
             controls=[
-                name_field,
+                ft.Container(height=4),
+                safety_banner,
+                ft.Row(spacing=10, wrap=True, controls=[patient_dd, condition_dd]),
+                is_active_sw,
+                ft.Row(spacing=8, wrap=True, controls=[name_field, lookup_btn]),
+                med_sugg_box,
                 type_field,
                 ft.Row(spacing=10, wrap=True, controls=[ppb_field, boxes_field, pieces_field]),
+                ft.Divider(color=BORDER_COLOR),
+                ft.Text("Δραστικές Ουσίες", size=13, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                ing_chips_row,
+                ft.Row(
+                    spacing=8,
+                    wrap=True,
+                    controls=[
+                        ing_name_tf,
+                        ing_str_tf,
+                        ing_unit_dd,
+                        ft.Button(
+                            content="+ Προσθήκη",
+                            bgcolor=SURFACE_ALT,
+                            color=TEXT_PRIMARY,
+                            on_click=add_manual_ingredient,
+                        ),
+                    ],
+                ),
                 ft.Divider(color=BORDER_COLOR),
                 ft.Text("Δοσολογία & Ποσότητα κάθε φορά", size=13, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                 ft.Row(
@@ -1267,7 +1885,9 @@ class MedicationApp:
             return
 
         self.cal_month_label.value = f"{GREEK_MONTHS[self.cal_month]} {self.cal_year}"
-        month_data = calculations.generate_month_calendar_data(self.cal_year, self.cal_month)
+        month_data = calculations.generate_month_calendar_data(
+            self.cal_year, self.cal_month, patient_id=self.active_patient_id
+        )
 
         today = datetime.now().date()
         first_day = date(self.cal_year, self.cal_month, 1)
@@ -1449,7 +2069,25 @@ class MedicationApp:
                                         spacing=2,
                                         expand=True,
                                         controls=[
-                                            ft.Text(it["name"], size=13, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                            ft.Row(
+                                                spacing=6,
+                                                controls=[
+                                                    ft.Text(it["name"], size=13, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                                    *(
+                                                        [
+                                                            ft.Container(
+                                                                bgcolor=SURFACE,
+                                                                border=ft.Border.all(1, it["patient_color"]),
+                                                                border_radius=5,
+                                                                padding=ft.Padding.symmetric(horizontal=5, vertical=1),
+                                                                content=ft.Text(it["patient_name"], size=9, weight=ft.FontWeight.BOLD, color=it["patient_color"]),
+                                                            )
+                                                        ]
+                                                        if self.active_patient_id is None
+                                                        else []
+                                                    ),
+                                                ],
+                                            ),
                                             ft.Text(
                                                 f"Δόση: {qty_txt} ({it['type']}){meal_txt}",
                                                 size=11,
@@ -1508,7 +2146,7 @@ class MedicationApp:
         if self.schedule_col is None:
             return
         self.schedule_col.controls.clear()
-        _, depletion_list = calculations.get_depletion_info()
+        _, depletion_list = calculations.get_depletion_info(patient_id=self.active_patient_id)
 
         self.schedule_col.controls.append(
             ft.Text("Εκτιμώμενες Ημερομηνίες Εξάντλησης", size=16, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT)
@@ -1534,7 +2172,25 @@ class MedicationApp:
                                     spacing=2,
                                     expand=True,
                                     controls=[
-                                        ft.Text(name, size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                        ft.Row(
+                                            spacing=6,
+                                            controls=[
+                                                ft.Text(name, size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                                *(
+                                                    [
+                                                        ft.Container(
+                                                            bgcolor=SURFACE,
+                                                            border=ft.Border.all(1, info["patient_color"]),
+                                                            border_radius=5,
+                                                            padding=ft.Padding.symmetric(horizontal=5, vertical=1),
+                                                            content=ft.Text(info["patient_name"], size=9, weight=ft.FontWeight.BOLD, color=info["patient_color"]),
+                                                        )
+                                                    ]
+                                                    if self.active_patient_id is None
+                                                    else []
+                                                ),
+                                            ],
+                                        ),
                                         ft.Text(
                                             f"Υπόλοιπο: {calculations.format_qty(stock)} τεμ. • Δόση: {calculations.format_qty(info['dose_amount'])} ({', '.join(info['schedule_times'])}) • {freq}",
                                             size=11,
@@ -1567,7 +2223,7 @@ class MedicationApp:
             ft.Text("Αναλυτικό Πρόγραμμα Επόμενων 30 Ημερών", size=16, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT)
         )
 
-        schedule = calculations.generate_schedule(30)
+        schedule = calculations.generate_schedule(30, patient_id=self.active_patient_id)
         for d, entries in schedule:
             med_labels = [
                 f"{it['name']} ({calculations.format_qty(it['dose_amount'])} - {', '.join(it['times'])})"
@@ -1646,20 +2302,23 @@ class MedicationApp:
         self.stock_table.rows.clear()
         today = datetime.now().date()
 
-        for med in database.get_all_medications():
+        for med in database.get_all_medications(patient_id=self.active_patient_id):
             info = calculations._parse_med_record(med)
             live_balance = calculations.compute_current_stock(info, today)
+            med_label = f"{info['name']} [{info['patient_name']}]" if self.active_patient_id is None else info["name"]
+            if not info.get("is_active", True):
+                med_label += " (Ανενεργό)"
             row = ft.DataRow(
                 cells=[
                     ft.DataCell(ft.Text(str(info["id"]), size=12, color=TEXT_MUTED)),
-                    ft.DataCell(ft.Text(info["name"], size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
+                    ft.DataCell(ft.Text(med_label, size=12, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
                     ft.DataCell(ft.Text(str(info["boxes"]), size=12)),
                     ft.DataCell(ft.Text(calculations.format_qty(info["pieces"]), size=12)),
                     ft.DataCell(ft.Text(calculations.format_qty(info["initial_total"]), size=12)),
                     ft.DataCell(ft.Text(calculations.format_qty(live_balance), size=12, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT)),
                     ft.DataCell(ft.Text(info["inv_date_str"], size=12, color=TEXT_SECONDARY)),
                 ],
-                data=(info["id"], info["name"], info["boxes"], info["pieces"]),
+                data=(info["id"], info["name"], info["boxes"], info["pieces"], info["inv_date_str"]),
                 on_select_change=self._on_stock_row_select,
             )
             self.stock_table.rows.append(row)
@@ -1678,25 +2337,58 @@ class MedicationApp:
             self.show_warning("Επιλέξτε πρώτα μια γραμμή από τον πίνακα αποθέματος.")
             return
 
-        med_id, name, current_boxes, current_pieces = selected_row.data
+        med_id, name, current_boxes, current_pieces, current_inv_date = selected_row.data
         boxes_field = ft.TextField(label="Κουτιά", value=str(current_boxes), keyboard_type=ft.KeyboardType.NUMBER, border=ft.OutlineInputBorder(border_radius=8))
         pieces_field = ft.TextField(label="Τεμάχια", value=f"{current_pieces:g}", keyboard_type=ft.KeyboardType.NUMBER, border=ft.OutlineInputBorder(border_radius=8))
+        default_inv = current_inv_date if (current_inv_date and current_inv_date != "-") else datetime.now().strftime("%Y-%m-%d")
+        inv_date_field = ft.TextField(
+            label="Ημερομηνία Ελέγχου (YYYY-MM-DD)",
+            value=default_inv,
+            hint_text="YYYY-MM-DD",
+            width=240,
+            border=ft.OutlineInputBorder(border_radius=8),
+        )
+
+        def set_today(ev):
+            inv_date_field.value = datetime.now().strftime("%Y-%m-%d")
+            self.page.update()
 
         def save_stock(ev):
             try:
                 boxes = int(boxes_field.value or 0)
                 pieces = _parse_float(pieces_field.value, 0.0)
-                database.update_stock(med_id, boxes, pieces)
-                self.page.pop_dialog()
-                self.load_stock()
-                self.show_success(f"Ενημερώθηκε το απόθεμα για «{name}».")
             except ValueError:
                 self.show_error("Παρακαλώ εισάγετε έγκυρους αριθμούς.")
+                return
+            inv_val = (inv_date_field.value or "").strip()
+            try:
+                datetime.strptime(inv_val, "%Y-%m-%d")
+            except ValueError:
+                self.show_error("Μη έγκυρη ημερομηνία ελέγχου (χρησιμοποιήστε YYYY-MM-DD).")
+                return
+            database.update_stock(med_id, boxes, pieces, inventory_date=inv_val)
+            self.page.pop_dialog()
+            self.load_stock()
+            self.show_success(f"Ενημερώθηκε το απόθεμα για «{name}» ({inv_val}).")
 
         dialog = ft.AlertDialog(
             title=ft.Text(f"Ενημέρωση Αποθέματος - {name}"),
             bgcolor=SURFACE,
-            content=ft.Column(controls=[boxes_field, pieces_field], tight=True, spacing=10),
+            content=ft.Column(
+                controls=[
+                    boxes_field,
+                    pieces_field,
+                    ft.Row(
+                        spacing=8,
+                        controls=[
+                            inv_date_field,
+                            ft.TextButton(content="Σήμερα", on_click=set_today),
+                        ],
+                    ),
+                ],
+                tight=True,
+                spacing=10,
+            ),
             actions=[
                 ft.TextButton(content="Αποθήκευση", on_click=save_stock),
                 ft.TextButton(content="Ακύρωση", on_click=lambda ev: self.close_dialog()),
@@ -1900,9 +2592,17 @@ class MedicationApp:
         )
 
     def start_qr_send_dialog(self, e):
-        meds_count = len(database.get_all_medications())
+        sync_pid = self.active_patient_id
+        if sync_pid == 0:
+            scope_lbl = "Κοινό Απόθεμα"
+        elif sync_pid is not None:
+            p = database.get_patient(sync_pid)
+            scope_lbl = f"Ασθενής: {p['name']}" if p else "Ενεργός Ασθενής"
+        else:
+            scope_lbl = "Όλη η οικογένεια"
+        meds_count = len(database.get_all_medications(patient_id=sync_pid))
         status_lbl = ft.Text(
-            f"Έτοιμα {meds_count} φάρμακα για αμφίπλευρο συγχρονισμό.",
+            f"Έτοιμα {meds_count} φάρμακα ({scope_lbl}) για αμφίπλευρο συγχρονισμό.",
             size=12,
             weight=ft.FontWeight.BOLD,
             color=PRIMARY_LIGHT,
@@ -1918,7 +2618,7 @@ class MedicationApp:
             self.page.run_task(_refresh)
 
         try:
-            server, url, qr_png = sync_service.start_sync_server(on_peer_sync=on_peer_sync)
+            server, url, qr_png = sync_service.start_sync_server(on_peer_sync=on_peer_sync, patient_id=sync_pid)
         except Exception as ex:
             self.show_error(f"Αδυναμία εκκίνησης συγχρονισμού: {ex}")
             return
@@ -2013,25 +2713,29 @@ class MedicationApp:
 
     async def _process_qr_sync_input(self, raw_input: str):
         try:
-            meds_list, inv_date = await asyncio.to_thread(sync_service.fetch_sync_payload, raw_input)
+            payload, inv_date = await asyncio.to_thread(sync_service.fetch_sync_payload, raw_input)
         except Exception as ex:
             self.show_error(f"Αποτυχία σύνδεσης/ανάγνωσης: {ex}")
             return
 
+        meds_count = len(payload.get("medications", [])) if isinstance(payload, dict) else len(payload)
         is_http = (raw_input or "").strip().startswith("http")
 
         async def do_two_way_merge(ev):
             try:
-                added, updated, kept = database.merge_data(meds_list, inv_date)
+                added, updated, kept = database.merge_data_v2(payload, inv_date)
                 peer_msg = ""
                 if is_http:
                     try:
-                        res = await asyncio.to_thread(sync_service.push_sync_payload, raw_input.strip())
+                        res = await asyncio.to_thread(
+                            sync_service.push_sync_payload, raw_input.strip(), self.active_patient_id
+                        )
                         if res.get("ok"):
                             peer_msg = f" | Αποστολή πίσω: +{res.get('added', 0)} νέα, ~{res.get('updated', 0)} ενημ."
                     except Exception:
                         pass
                 self.page.pop_dialog()
+                self.refresh_patient_switcher()
                 self._render_current_tab()
                 self.show_success(f"Αμφίπλευρος συγχρονισμός: +{added} νέα, ~{updated} ενημ.{peer_msg}")
             except Exception as ex:
@@ -2039,10 +2743,11 @@ class MedicationApp:
 
         def do_overwrite(ev):
             try:
-                database.import_data(meds_list, inv_date)
+                database.import_data(payload, inv_date)
                 self.page.pop_dialog()
+                self.refresh_patient_switcher()
                 self._render_current_tab()
-                self.show_success(f"Αντικαταστάθηκαν με {len(meds_list)} φάρμακα.")
+                self.show_success(f"Αντικαταστάθηκαν με {meds_count} φάρμακα.")
             except Exception as ex:
                 self.show_error(f"Σφάλμα εισαγωγής: {ex}")
 
@@ -2051,8 +2756,8 @@ class MedicationApp:
             title=ft.Text("Αμφίπλευρος Συγχρονισμός", weight=ft.FontWeight.BOLD),
             bgcolor=SURFACE,
             content=ft.Text(
-                f"Βρέθηκαν {len(meds_list)} φάρμακα στην άλλη συσκευή.\n\n"
-                "• «Συγχώνευση (Αμφίπλευρα)»: Ενώνει τα φάρμακα και των 2 συσκευών κρατώντας τα πιο πρόσφατα.\n"
+                f"Βρέθηκαν {meds_count} φάρμακα στην άλλη συσκευή.\n\n"
+                "• «Συγχώνευση (Αμφίπλευρα)»: Ενώνει ασθενείς, παθήσεις, αλλεργίες & φάρμακα κρατώντας τα πιο πρόσφατα.\n"
                 "• «Αντικατάσταση όλων»: Διαγράφει τα τοπικά και κρατά μόνο της άλλης συσκευής."
             ),
             actions=[
@@ -2065,7 +2770,7 @@ class MedicationApp:
 
     async def export_data_click(self, e):
         try:
-            data = database.export_data()
+            data = database.export_data_v2(patient_id=self.active_patient_id)
             json_bytes = json.dumps(data, ensure_ascii=False, indent=4).encode("utf-8")
             path = await self.file_picker.save_file(
                 dialog_title="Εξαγωγή Δεδομένων PharmaSave",
