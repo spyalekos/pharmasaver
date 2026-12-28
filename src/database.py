@@ -1103,7 +1103,7 @@ def export_data_v2(patient_id: int | None = None) -> dict:
 
     return {
         "schema_version": 2,
-        "app": "PharmaSave",
+        "app": "PharmaSaver",
         "inventory_date": _today_str(),
         "patients": [
             {

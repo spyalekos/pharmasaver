@@ -113,7 +113,7 @@ def fetch_sync_payload(url_or_json: str) -> tuple[dict | list, str]:
     """Fetch v1 or v2 sync payload and inventory_date from a sync URL or raw JSON."""
     text = (url_or_json or "").strip()
     if text.startswith("http://") or text.startswith("https://"):
-        req = urllib.request.Request(text, headers={"User-Agent": "PharmaSave"})
+        req = urllib.request.Request(text, headers={"User-Agent": "PharmaSaver"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             raw = resp.read().decode("utf-8")
     else:
@@ -136,7 +136,7 @@ def push_sync_payload(url: str, patient_id: int | None = None) -> dict:
     req = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "PharmaSave"},
+        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "PharmaSaver"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=8) as resp:

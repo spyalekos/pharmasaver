@@ -152,7 +152,7 @@ class PDF(FPDF):
 class MedicationApp:
     def __init__(self, page: ft.Page):
         self.page = page
-        self.page.title = f"PharmaSave - Διαχειριστής Φαρμάκων v{__version__}"
+        self.page.title = f"PharmaSaver - Διαχειριστής Φαρμάκων v{__version__}"
         if self.is_desktop():
             self.page.window.width = 1280
             self.page.window.height = 780
@@ -389,7 +389,7 @@ class MedicationApp:
                                 ft.Row(
                                     spacing=6,
                                     controls=[
-                                        ft.Text("PharmaSave", size=17 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                        ft.Text("PharmaSaver", size=17 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                                         ft.Container(
                                             bgcolor=PRIMARY_BG,
                                             border=ft.Border.all(1, PRIMARY_DARK),
@@ -2642,7 +2642,7 @@ class MedicationApp:
                     ),
                     status_lbl,
                     ft.Text(
-                        "Ανοίξτε το PharmaSave στην άλλη συσκευή (στο ίδιο Wi-Fi) → I/O → «Λήψη (Σάρωση QR)».",
+                        "Ανοίξτε το PharmaSaver στην άλλη συσκευή (στο ίδιο Wi-Fi) → I/O → «Λήψη (Σάρωση QR)».",
                         size=11,
                         color=TEXT_SECONDARY,
                         text_align=ft.TextAlign.CENTER,
@@ -2767,7 +2767,7 @@ class MedicationApp:
             data = database.export_data_v2(patient_id=self.active_patient_id)
             json_bytes = json.dumps(data, ensure_ascii=False, indent=4).encode("utf-8")
             path = await self.file_picker.save_file(
-                dialog_title="Εξαγωγή Δεδομένων PharmaSave",
+                dialog_title="Εξαγωγή Δεδομένων PharmaSaver",
                 file_name=f"pharmasave_backup_{datetime.now().strftime('%Y%m%d')}.json",
                 allowed_extensions=["json"],
                 src_bytes=json_bytes,
@@ -2860,33 +2860,50 @@ class MedicationApp:
                 controls=[
                     ft.Text("Οδηγός Βοήθειας & Πληροφορίες", size=20 if self.is_desktop() else 18, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                     ft.Divider(color=BORDER_COLOR),
-                    ft.Text("Καλώς ορίσατε στο PharmaSave!", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Text("Καλώς ορίσατε στο PharmaSaver!", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                     ft.Text(
-                        "Η εφαρμογή σάς βοηθά να οργανώσετε τη φαρμακευτική σας αγωγή, με υποστήριξη για μισές δόσεις (½), ώρες λήψης, συχνότητα χορήγησης και διαδραστικό μηνιαίο ημερολόγιο.",
+                        "Το PharmaSaver είναι ο ολοκληρωμένος οικογενειακός διαχειριστής φαρμακευτικής αγωγής, δοσολογίας, παθήσεων, αλλεργιών, αλληλεπιδράσεων και αποθέματος.",
                         size=13,
                         color=TEXT_SECONDARY,
                     ),
-                    ft.Text("1. Προσθήκη & Δοσολογία Φαρμάκων", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                    ft.Text("1. Πολλαπλοί Ασθενείς & Κοινό Απόθεμα", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                     ft.Text(
-                        "• Πατήστε «Νέο Φάρμακο» ή κάντε κλικ σε οποιοδήποτε φάρμακο στον πίνακα.\n"
-                        "• Επιλέξτε ποσότητα ανά φορά (π.χ. ½, 1, 1½, 2 ή δεκαδικό όπως 0.5).\n"
-                        "• Επιλέξτε πότε το παίρνετε (Πρωί, Μεσημέρι, Απόγευμα, Βράδυ, Πριν τον ύπνο) και τη συχνότητα (Καθημερινά, Κάθε Χ ημέρες ή Συγκεκριμένες ημέρες εβδομάδας).",
+                        "• Από το κουμπί επιλογής ασθενή στην κορυφή, διαχειριστείτε ξεχωριστά προφίλ μελών οικογένειας, την προβολή «Όλοι οι Ασθενείς» ή το «Κοινό Απόθεμα» (φάρμακα χωρίς συγκεκριμένο ασθενή).\n"
+                        "• Στην καρτέλα «Καρτέλα» βλέπετε τη συγκεντρωτική ιατρική εικόνα κάθε ασθενή, τις αλλεργίες, τις παθήσεις, την αγωγή, τον δείκτη ασφάλειας και μπορείτε να εξάγετε καθαρή ιατρική καρτέλα σε PDF.",
                         size=13,
                         color=TEXT_SECONDARY,
                     ),
-                    ft.Text("2. Ημερολόγιο Φαρμάκων & Εξάντληση", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                    ft.Text("2. Φάρμακα, Δοσολογία & Κατάσταση Παύσης", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                     ft.Text(
-                        "• Στην καρτέλα «Ημερολόγιο», δείτε αναλυτικά για κάθε ημέρα του μήνα ποια φάρμακα πρέπει να πάρετε και σε ποιες ώρες.\n"
-                        "• Οι ημέρες εξάντλησης επισημαίνονται με κόκκινη προειδοποίηση, ώστε να ανανεώσετε έγκαιρα το απόθεμά σας.",
+                        "• Πατήστε «Νέο Φάρμακο» ή κάντε κλικ σε οποιαδήποτε γραμμή για επεξεργασία.\n"
+                        "• Χρησιμοποιήστε τη ζωντανή αναζήτηση από τη βάση ή το κουμπί «Αναζήτηση Δραστικών» (online) για αυτόματη συμπλήρωση δραστικών ουσιών και κατηγορίας.\n"
+                        "• Ορίστε ποσότητα (½, 1, 1½, 2 ή δεκαδικά), ώρες λήψης, σχέση με φαγητό και συχνότητα.\n"
+                        "• Απενεργοποιήστε τον διακόπτη «Ενεργή αγωγή» όταν ένα φάρμακο βρίσκεται προσωρινά σε παύση: διατηρείται η δοσολογία και η πάθησή του χωρίς να εμφανίζεται στο ημερολόγιο ή στους ελέγχους.",
                         size=13,
                         color=TEXT_SECONDARY,
                     ),
-                    ft.Text("3. Απόθεμα & Αντίγραφα Ασφαλείας (I/O)", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                    ft.Text("3. Παθήσεις, Αλλεργίες & Έλεγχος Αλληλεπιδράσεων", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                     ft.Text(
-                        "• Χρησιμοποιήστε το «+1 Κουτί» για γρήγορη αναπλήρωση ή την καρτέλα «Απόθεμα» για ακριβή καταμέτρηση.\n"
-                        "• Στην καρτέλα «I/O» μπορείτε να αποθηκεύσετε ή να επαναφέρετε τα δεδομένα σας σε JSON.",
+                        "• Δηλώστε χρόνιες ή πεπερασμένες παθήσεις (με ημερομηνία έναρξης & διάρκεια ημερών) — τα φάρμακα πεπερασμένων θεραπειών σταματούν αυτόματα στο ημερολόγιο μετά τη λήξη.\n"
+                        "• Καταχωρίστε αλλεργίες (σε δραστική ουσία, φαρμακευτική ομάδα, σκεύασμα ή τρόφιμο όπως γκρέιπφρουτ) με ζωντανή αναζήτηση.\n"
+                        "• Το PharmaSaver ελέγχει αυτόματα offline για διπλές δραστικές, αλληλεπιδράσεις φαρμάκων (βάση DDInter 2.0) και περιορισμούς με τροφές/ποτά (π.χ. στατίνες & γκρέιπφρουτ).\n"
+                        "• Μέσα από την Καρτέλα Ασθενή μπορείτε να αντλήσετε επίσημες οδηγίες από το openFDA ή να ανοίξετε το Drugs.com με αυτόματη αντιγραφή των δραστικών.",
                         size=13,
                         color=TEXT_SECONDARY,
+                    ),
+                    ft.Text("4. Ημερολόγιο, Απόθεμα & Συγχρονισμός QR / JSON", size=14, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
+                    ft.Text(
+                        "• Στο «Ημερολόγιο» και την «Εξάντληση» βλέπετε το αναλυτικό πρόγραμμα και τις ημέρες εξάντλησης.\n"
+                        "• Στο «Απόθεμα» μπορείτε να ενημερώνετε κουτιά, τεμάχια και την ημερομηνία ελέγχου (ή γρήγορα «+1 Κουτί»).\n"
+                        "• Στην καρτέλα «I/O» πραγματοποιείται αμφίπλευρος συγχρονισμός μέσω QR Code (στο ίδιο Wi-Fi) και εξαγωγή/εισαγωγή αντιγράφων JSON.",
+                        size=13,
+                        color=TEXT_SECONDARY,
+                    ),
+                    ft.Text(
+                        "Ιατρική Αποποίηση: Οι έλεγχοι αλλεργιών και αλληλεπιδράσεων έχουν αποκλειστικά ενημερωτικό χαρακτήρα και δεν υποκαθιστούν τη γνωμάτευση γιατρού ή φαρμακοποιού.",
+                        size=11,
+                        italic=True,
+                        color=TEXT_MUTED,
                     ),
                     ft.Divider(color=BORDER_COLOR),
                     ft.Row(
