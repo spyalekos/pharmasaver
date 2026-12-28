@@ -1,6 +1,6 @@
 [project]
 name = "pharmasaver"
-version = "3.1.5"
+version = "3.1.6"
 description = "PharmaSaver - Οικογενειακός Διαχειριστής Φαρμάκων & Αγωγής"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,8 +26,8 @@ org = "gr.spyalekos"
 product = "pharmasaver"
 company = "SpyAlekos"
 copyright = "Copyright (C) 2026 SpyAlekos"
-version = "3.1.5"
-build_number = "18"
+version = "3.1.6"
+build_number = "19"
 
 [tool.flet.app]
 path = "src"

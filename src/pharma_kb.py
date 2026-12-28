@@ -289,8 +289,14 @@ FOOD_INTERACTIONS: dict[str, list[dict]] = {
 # Drug Lookup (Local Dictionary -> SQLite Cache -> Online RxNorm / openFDA)
 # ------------------------------------------------------------------
 def _strip_strength_suffix(name: str) -> str:
-    """Extract base brand token from e.g. 'Brilique 90mg' -> 'brilique'."""
-    cleaned = re.sub(r"\b\d+([.,]\d+)?\s*(mg|mcg|g|ml|iu|%)\b", "", name, flags=re.IGNORECASE)
+    """Extract base brand token from e.g. 'Brilique 90mg' or 'Brilique 60mgr' -> 'brilique'."""
+    cleaned = re.sub(
+        r"\b\d+(?:[.,/+]\d+)*\s*(?:mgr|mg|mcg|g|ml|iu|%|μg|μγ|tabs?|caps?|tbl)?\b",
+        "",
+        name,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\b(?:mgr|mg|mcg|ml|iu|tabs?|caps?|tbl)\b", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"[^a-zA-Zα-ωΑ-Ωάέήίόύώΐΰ\-\s]", " ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip().lower()
 
@@ -298,8 +304,15 @@ def _strip_strength_suffix(name: str) -> str:
 def lookup_drug_local(query: str) -> dict | None:
     q_full = (query or "").strip().lower()
     q_base = _strip_strength_suffix(query)
-    for key in (q_full, q_base):
-        if key in COMMON_GREEK_DRUGS:
+    candidates = [q_full, q_base]
+    tokens = q_base.split()
+    if len(tokens) >= 2:
+        candidates.append(f"{tokens[0]} {tokens[1]}")
+    if tokens:
+        candidates.append(tokens[0])
+
+    for key in candidates:
+        if key and key in COMMON_GREEK_DRUGS:
             entry = COMMON_GREEK_DRUGS[key]
             return {
                 "brand_name": query.strip(),
@@ -307,13 +320,12 @@ def lookup_drug_local(query: str) -> dict | None:
                 "ingredients": [dict(i) for i in entry["ingredients"]],
                 "source": "Τοπικό Λεξικό",
             }
-    cached = database.get_cached_drug(query)
-    if cached:
-        return cached
-    if q_base and q_base != q_full:
-        cached_base = database.get_cached_drug(q_base)
-        if cached_base:
-            return cached_base
+    for key in candidates:
+        if not key:
+            continue
+        cached = database.get_cached_drug(key)
+        if cached:
+            return cached
     return None
 
 
