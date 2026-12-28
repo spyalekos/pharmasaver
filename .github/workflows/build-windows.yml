@@ -1,10 +1,12 @@
 name: Build Windows Executable
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to attach the Windows .exe (e.g. v0.1.0)"
+        description: "Release tag to attach the Windows .exe (e.g. v3.1.3)"
         required: false
         default: ""
 
@@ -21,13 +23,13 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Set up Python 3.13 & sync dependencies
+      - name: Set up Python & sync dependencies
         shell: pwsh
         run: |
           uv python install 3.13
           uv sync --python 3.13
 
-      - name: Build PharmaSaver.exe with PyInstaller
+      - name: Build Windows .exe with PyInstaller
         shell: pwsh
         run: |
           uv run --python 3.13 pyinstaller --noconfirm pharmasaver.spec
@@ -40,6 +42,9 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.event.inputs.release_tag }}"
+          if (-not $tag) {
+            $tag = "${{ github.event.release.tag_name }}"
+          }
           if (-not $tag) {
             $ver = uv run --python 3.13 python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
             $tag = "v$($ver.Trim())"
@@ -56,7 +61,6 @@ jobs:
           path: ${{ steps.meta.outputs.asset }}
 
       - name: Upload Windows .exe to GitHub Release
-        if: ${{ github.event.inputs.release_tag != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
