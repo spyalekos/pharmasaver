@@ -2592,15 +2592,9 @@ class MedicationApp:
         )
 
     def start_qr_send_dialog(self, e):
-        sync_pid = self.active_patient_id
-        if sync_pid == 0:
-            scope_lbl = "Κοινό Απόθεμα"
-        elif sync_pid is not None:
-            p = database.get_patient(sync_pid)
-            scope_lbl = f"Ασθενής: {p['name']}" if p else "Ενεργός Ασθενής"
-        else:
-            scope_lbl = "Όλη η οικογένεια"
-        meds_count = len(database.get_all_medications(patient_id=sync_pid))
+        sync_pid = None
+        scope_lbl = "Πλήρης συγχρονισμός (Όλοι οι ασθενείς & Κοινό Απόθεμα)"
+        meds_count = len(database.get_all_medications(patient_id=None))
         status_lbl = ft.Text(
             f"Έτοιμα {meds_count} φάρμακα ({scope_lbl}) για αμφίπλευρο συγχρονισμό.",
             size=12,
@@ -2728,7 +2722,7 @@ class MedicationApp:
                 if is_http:
                     try:
                         res = await asyncio.to_thread(
-                            sync_service.push_sync_payload, raw_input.strip(), self.active_patient_id
+                            sync_service.push_sync_payload, raw_input.strip(), None
                         )
                         if res.get("ok"):
                             peer_msg = f" | Αποστολή πίσω: +{res.get('added', 0)} νέα, ~{res.get('updated', 0)} ενημ."

@@ -1071,6 +1071,7 @@ def export_data(patient_id: int | None = None) -> list[dict]:
                 "inventory_date": row[12],
                 "updated_at": row[13],
                 "patient_name": row[14],
+                "is_common_stock": (row[14] == ""),
                 "condition_name": row[15],
                 "is_active": bool(row[16]),
                 "ingredients": [
@@ -1171,12 +1172,14 @@ def _find_or_create_condition(patient_id: int, cond_name: str, c_info: dict | No
     clean = (cond_name or "").strip()
     if not clean:
         return None
-    for cd in get_conditions(patient_id=patient_id):
+    search_pid = patient_id if patient_id > 0 else None
+    for cd in get_conditions(patient_id=search_pid):
         if cd["name"].strip().lower() == clean.lower():
             return cd["id"]
+    target_pid = patient_id if patient_id > 0 else get_default_patient_id()
     if c_info:
         return add_condition(
-            patient_id=patient_id,
+            patient_id=target_pid,
             name=clean,
             is_chronic=bool(c_info.get("is_chronic", True)),
             start_date=c_info.get("start_date", ""),
@@ -1184,7 +1187,7 @@ def _find_or_create_condition(patient_id: int, cond_name: str, c_info: dict | No
             end_date=c_info.get("end_date", ""),
             notes=c_info.get("notes", ""),
         )
-    return add_condition(patient_id=patient_id, name=clean, is_chronic=True)
+    return add_condition(patient_id=target_pid, name=clean, is_chronic=True)
 
 
 def merge_data(data_list: list[dict], fallback_inv_date: str | None = None) -> tuple[int, int, int]:
@@ -1198,7 +1201,7 @@ def merge_data(data_list: list[dict], fallback_inv_date: str | None = None) -> t
 
     conn = sqlite3.connect(DB_NAME)
     c = conn.cursor()
-    c.execute("SELECT id, name, updated_at, inventory_date, COALESCE(patient_id, ?) FROM medications", (default_pid,))
+    c.execute("SELECT id, name, updated_at, inventory_date, COALESCE(patient_id, 0) FROM medications")
     existing = {}
     for mid, mname, mupd, minv, mpid in c.fetchall():
         key = (mpid, (mname or "").strip().lower())
@@ -1214,7 +1217,12 @@ def merge_data(data_list: list[dict], fallback_inv_date: str | None = None) -> t
         if not name:
             continue
         p_name = (item.get("patient_name") or "").strip()
-        pid = _ensure_patient_by_name(p_name) if p_name else default_pid
+        if item.get("is_common_stock") or ("patient_name" in item and not p_name):
+            pid = 0
+        elif p_name:
+            pid = _ensure_patient_by_name(p_name)
+        else:
+            pid = default_pid
         c_name = (item.get("condition_name") or "").strip()
         cid = _find_or_create_condition(pid, c_name) if c_name else None
 
@@ -1376,7 +1384,12 @@ def import_data(data_list, inventory_date: str):
             _compute_daily_equivalent(dose_amt, sched_times, freq_type, freq_val),
         )
         p_name = (item.get("patient_name") or "").strip()
-        pid = _ensure_patient_by_name(p_name) if p_name else default_pid
+        if item.get("is_common_stock") or ("patient_name" in item and not p_name):
+            pid = 0
+        elif p_name:
+            pid = _ensure_patient_by_name(p_name)
+        else:
+            pid = default_pid
         c_name = (item.get("condition_name") or "").strip()
         cid = _find_or_create_condition(pid, c_name) if c_name else None
         ings = item.get("ingredients")
@@ -1396,6 +1409,7 @@ def import_data(data_list, inventory_date: str):
             patient_id=pid,
             condition_id=cid,
             ingredients=ings if isinstance(ings, list) else None,
+            is_active=bool(item.get("is_active", True)),
         )
         conn = sqlite3.connect(DB_NAME)
         c = conn.cursor()
