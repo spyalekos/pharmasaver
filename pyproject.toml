@@ -1,7 +1,7 @@
 [project]
-name = "pharmasaver"
-version = "3.1.7"
-description = "PharmaSaver - Οικογενειακός Διαχειριστής Φαρμάκων & Αγωγής"
+name = "pharmopheleia"
+version = "3.1.8"
+description = "Pharmopheleia - Οικογενειακός Διαχειριστής Φαρμάκων & Αγωγής"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
@@ -23,11 +23,11 @@ dev = [
 
 [tool.flet]
 org = "gr.spyalekos"
-product = "pharmasaver"
+product = "pharmopheleia"
 company = "SpyAlekos"
 copyright = "Copyright (C) 2026 SpyAlekos"
-version = "3.1.7"
-build_number = "20"
+version = "3.1.8"
+build_number = "21"
 
 [tool.flet.app]
 path = "src"

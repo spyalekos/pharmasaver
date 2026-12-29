@@ -3,10 +3,10 @@ set -euo pipefail
 
 BUILD_START_TS=$SECONDS
 
-APP_NAME="PharmaSaver"
-PROJECT_NAME="pharmasaver"
+APP_NAME="Pharmopheleia"
+PROJECT_NAME="pharmopheleia"
 APK_OUTPUT="build/apk/${APP_NAME}.apk"
-ANDROID_STAGE="/tmp/pharmasaver_android_stage"
+ANDROID_STAGE="/tmp/pharmopheleia_android_stage"
 
 VERSION="$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
 BUILD_NUMBER="$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["tool"]["flet"].get("build_number", 1))')"
@@ -71,9 +71,9 @@ sys.argv = [
     "--project", "'"$PROJECT_NAME"'",
     "--artifact", "'"$APP_NAME"'",
     "--product", "'"$APP_NAME"'",
-    "--description", "PharmaSave - Διαχειριστής Φαρμάκων",
+    "--description", "Pharmopheleia - Διαχειριστής Φαρμάκων",
     "--org", "gr.spyalekos",
-    "--bundle-id", "gr.spyalekos.pharmasaver",
+    "--bundle-id", "gr.spyalekos.pharmopheleia",
     "--company", "SpyAlekos",
     "--copyright", "Copyright (C) 2026 SpyAlekos",
     "--arch", "arm64-v8a",
@@ -89,7 +89,7 @@ sys.argv = [
     "--build-number", "'"$BUILD_NUMBER"'",
     "--android-adaptive-icon-background", "#080f0c",
     "--android-permissions", "android.permission.INTERNET=true", "android.permission.CAMERA=true",
-    "--deep-linking-scheme", "pharmasave",
+    "--deep-linking-scheme", "pharmopheleia",
     "--deep-linking-host", "scan",
     "--yes",
 ]
@@ -166,10 +166,10 @@ open(p, "w", encoding="utf-8").write(s)
 '
 fi
 
-MAIN_KT="$ANDROID_STAGE/build/flutter/android/app/src/main/kotlin/gr/spyalekos/pharmasaver/MainActivity.kt"
+MAIN_KT="$ANDROID_STAGE/build/flutter/android/app/src/main/kotlin/gr/spyalekos/pharmopheleia/MainActivity.kt"
 if [ -f "$MAIN_KT" ]; then
     cat << 'EOF' > "$MAIN_KT"
-package gr.spyalekos.pharmasaver
+package gr.spyalekos.pharmopheleia
 
 import android.content.Context
 import android.content.Intent
@@ -247,7 +247,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun handleScanIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "pharmasave" && data.host == "scan") {
+        if (data.scheme == "pharmopheleia" && data.host == "scan") {
             val port = data.getQueryParameter("port")?.toIntOrNull() ?: return
             pendingPort = port
             val scanIntent = Intent(this, CaptureActivity::class.java)

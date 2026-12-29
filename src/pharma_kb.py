@@ -330,7 +330,7 @@ def lookup_drug_local(query: str) -> dict | None:
 
 
 def _http_get_json(url: str, timeout: float = 6.0) -> dict | None:
-    req = urllib.request.Request(url, headers={"User-Agent": "PharmaSaver/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Pharmopheleia/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 

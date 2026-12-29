@@ -93,7 +93,7 @@ exe_args += [a.binaries, a.datas, []]
 
 exe = EXE(
     *exe_args,
-    name='PharmaSaver',
+    name='Pharmopheleia',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

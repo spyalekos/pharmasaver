@@ -32,9 +32,9 @@ jobs:
       - name: Build Windows .exe with PyInstaller
         shell: pwsh
         run: |
-          uv run --python 3.13 pyinstaller --noconfirm pharmasaver.spec
-          if (-not (Test-Path "dist\PharmaSaver.exe")) {
-            throw "Build failed: dist\PharmaSaver.exe not found"
+          uv run --python 3.13 pyinstaller --noconfirm pharmopheleia.spec
+          if (-not (Test-Path "dist\Pharmopheleia.exe")) {
+            throw "Build failed: dist\Pharmopheleia.exe not found"
           }
 
       - name: Resolve version tag & rename artifact
@@ -49,15 +49,15 @@ jobs:
             $ver = uv run --python 3.13 python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
             $tag = "v$($ver.Trim())"
           }
-          $assetName = "PharmaSaver-$tag-windows-x86_64.exe"
-          Copy-Item "dist\PharmaSaver.exe" "$assetName" -Force
+          $assetName = "Pharmopheleia-$tag-windows-x86_64.exe"
+          Copy-Item "dist\Pharmopheleia.exe" "$assetName" -Force
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           echo "asset=$assetName" >> $env:GITHUB_OUTPUT
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PharmaSaver-windows-exe
+          name: Pharmopheleia-windows-exe
           path: ${{ steps.meta.outputs.asset }}
 
       - name: Upload Windows .exe to GitHub Release

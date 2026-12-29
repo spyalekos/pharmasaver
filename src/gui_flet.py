@@ -165,7 +165,7 @@ class PDF(FPDF):
 class MedicationApp:
     def __init__(self, page: ft.Page):
         self.page = page
-        self.page.title = f"PharmaSaver - Διαχειριστής Φαρμάκων v{__version__}"
+        self.page.title = f"Pharmopheleia - Διαχειριστής Φαρμάκων v{__version__}"
         if self.is_desktop():
             self.page.window.width = 1280
             self.page.window.height = 780
@@ -402,7 +402,7 @@ class MedicationApp:
                                 ft.Row(
                                     spacing=6,
                                     controls=[
-                                        ft.Text("PharmaSaver", size=17 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                        ft.Text("Pharmopheleia", size=17 if is_desk else 16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                                         ft.Container(
                                             bgcolor=PRIMARY_BG,
                                             border=ft.Border.all(1, PRIMARY_DARK),
@@ -2655,7 +2655,7 @@ class MedicationApp:
                     ),
                     status_lbl,
                     ft.Text(
-                        "Ανοίξτε το PharmaSaver στην άλλη συσκευή (στο ίδιο Wi-Fi) → I/O → «Λήψη (Σάρωση QR)».",
+                        "Ανοίξτε το Pharmopheleia στην άλλη συσκευή (στο ίδιο Wi-Fi) → I/O → «Λήψη (Σάρωση QR)».",
                         size=11,
                         color=TEXT_SECONDARY,
                         text_align=ft.TextAlign.CENTER,
@@ -2673,7 +2673,7 @@ class MedicationApp:
         if self.is_android():
             try:
                 srv, port = sync_service.create_scan_bridge_socket()
-                await self.url_launcher.launch_url(f"pharmasave://scan?port={port}")
+                await self.url_launcher.launch_url(f"pharmopheleia://scan?port={port}")
                 scanned = await asyncio.to_thread(sync_service.wait_for_scan_result, srv)
                 if scanned:
                     await self._process_qr_sync_input(scanned)
@@ -2780,8 +2780,8 @@ class MedicationApp:
             data = database.export_data_v2(patient_id=self.active_patient_id)
             json_bytes = json.dumps(data, ensure_ascii=False, indent=4).encode("utf-8")
             path = await self.file_picker.save_file(
-                dialog_title="Εξαγωγή Δεδομένων PharmaSaver",
-                file_name=f"pharmasave_backup_{datetime.now().strftime('%Y%m%d')}.json",
+                dialog_title="Εξαγωγή Δεδομένων Pharmopheleia",
+                file_name=f"pharmopheleia_backup_{datetime.now().strftime('%Y%m%d')}.json",
                 allowed_extensions=["json"],
                 src_bytes=json_bytes,
             )
@@ -2873,9 +2873,9 @@ class MedicationApp:
                 controls=[
                     ft.Text("Οδηγός Βοήθειας & Πληροφορίες", size=20 if self.is_desktop() else 18, weight=ft.FontWeight.BOLD, color=PRIMARY_LIGHT),
                     ft.Divider(color=BORDER_COLOR),
-                    ft.Text("Καλώς ορίσατε στο PharmaSaver!", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Text("Καλώς ορίσατε στο Pharmopheleia!", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                     ft.Text(
-                        "Το PharmaSaver είναι ο ολοκληρωμένος οικογενειακός διαχειριστής φαρμακευτικής αγωγής, δοσολογίας, παθήσεων, αλλεργιών, αλληλεπιδράσεων και αποθέματος.",
+                        "Το Pharmopheleia είναι ο ολοκληρωμένος οικογενειακός διαχειριστής φαρμακευτικής αγωγής, δοσολογίας, παθήσεων, αλλεργιών, αλληλεπιδράσεων και αποθέματος.",
                         size=13,
                         color=TEXT_SECONDARY,
                     ),
@@ -2899,7 +2899,7 @@ class MedicationApp:
                     ft.Text(
                         "• Δηλώστε χρόνιες ή πεπερασμένες παθήσεις (με ημερομηνία έναρξης & διάρκεια ημερών) — τα φάρμακα πεπερασμένων θεραπειών σταματούν αυτόματα στο ημερολόγιο μετά τη λήξη.\n"
                         "• Καταχωρίστε αλλεργίες (σε δραστική ουσία, φαρμακευτική ομάδα, σκεύασμα ή τρόφιμο όπως γκρέιπφρουτ) με ζωντανή αναζήτηση.\n"
-                        "• Το PharmaSaver ελέγχει αυτόματα offline για διπλές δραστικές, αλληλεπιδράσεις φαρμάκων (βάση DDInter 2.0) και περιορισμούς με τροφές/ποτά (π.χ. στατίνες & γκρέιπφρουτ).\n"
+                        "• Το Pharmopheleia ελέγχει αυτόματα offline για διπλές δραστικές, αλληλεπιδράσεις φαρμάκων (βάση DDInter 2.0) και περιορισμούς με τροφές/ποτά (π.χ. στατίνες & γκρέιπφρουτ).\n"
                         "• Μέσα από την Καρτέλα Ασθενή μπορείτε να αντλήσετε επίσημες οδηγίες από το openFDA ή να ανοίξετε το Drugs.com με αυτόματη αντιγραφή των δραστικών.",
                         size=13,
                         color=TEXT_SECONDARY,
